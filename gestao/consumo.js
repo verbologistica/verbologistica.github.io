@@ -1,5 +1,5 @@
 // Verbo Gestão — Consumo de diesel (média km/L) por frota e por motorista, a partir dos abastecimentos lançados.
-// Metas: 1,8 km/L (contrato com o cliente) e 2,0 km/L (meta dos motoristas). Frota = a da data do abastecimento (Frotas × placas).
+// Meta única do mês: 2,0 km/L (o contrato com o cliente é 1,8; quem bate 2,0 atende os dois). Frota = a da data do abastecimento (Frotas × placas).
 'use strict';
 
 const CS_META_CLI = 1.8, CS_META_MOT = 2.0;
@@ -12,7 +12,7 @@ function csBarras(L, rotulo) {
   if (!L.length) return '<div style="color:#9FB8AE;padding:8px">Sem abastecimentos com km no período.</div>';
   const W = 800, lh = 28, top = 24, H = top + L.length * lh + 6, x0 = 190, xMax = Math.max(2.6, ...L.map(x => x.kml)) * 1.05, sx = v => x0 + v / xMax * (W - x0 - 215);
   const ref = (v, cor, t) => `<line x1="${sx(v)}" x2="${sx(v)}" y1="${top - 6}" y2="${H - 4}" stroke="${cor}" stroke-dasharray="4 4" stroke-width="1.5"></line><text x="${sx(v)}" y="${top - 10}" font-size="11" fill="${cor}" text-anchor="middle">${t}</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${ref(CS_META_CLI, '#E2B93B', 'Cliente 1,8')}${ref(CS_META_MOT, '#2BB673', 'Motoristas 2,0')}
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${ref(CS_META_MOT, '#2BB673', 'Meta 2,0')}
     ${L.map((x, i) => { const y = top + i * lh; return `<text x="${x0 - 10}" y="${y + 17}" font-size="12.5" fill="#EAF2EE" text-anchor="end">${esc(rotulo(x).length > 25 ? rotulo(x).slice(0, 24) + '…' : rotulo(x))}</text>
       <rect x="${x0}" y="${y + 5}" width="${Math.max(2, sx(x.kml) - x0)}" height="17" fill="${csCor(x.kml)}" rx="3"></rect>
       <text x="${sx(x.kml) + 8}" y="${y + 18}" font-size="12.5" fill="#fff"><tspan font-weight="700">${csN(x.kml)} km/L</tspan><tspan fill="#9FB8AE"> · ${Math.round(x.km).toLocaleString('pt-BR')} km · ${csN(x.lit, 0)} L</tspan></text>`; }).join('')}</svg>`;
@@ -24,7 +24,7 @@ function csLinha(P) {
   const sx = i => pl + i * (W - pl - pr) / (P.length - 1), sy = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
   const ref = (v, cor, t) => `<line x1="${pl}" x2="${W - pr}" y1="${sy(v)}" y2="${sy(v)}" stroke="${cor}" stroke-dasharray="4 4"></line><text x="${pl - 6}" y="${sy(v) + 4}" font-size="11" fill="${cor}" text-anchor="end">${t}</text>`;
   const passo = Math.ceil(P.length / 16);
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${ref(CS_META_CLI, '#E2B93B', '1,8')}${ref(CS_META_MOT, '#2BB673', '2,0')}
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${ref(CS_META_MOT, '#2BB673', '2,0')}
     <polyline fill="none" stroke="#56A8E8" stroke-width="2.5" points="${P.map((p, i) => `${sx(i)},${sy(p.kml)}`).join(' ')}"></polyline>
     ${P.map((p, i) => `<circle cx="${sx(i)}" cy="${sy(p.kml)}" r="4" fill="${csCor(p.kml)}"></circle>${i % passo === 0 || i === P.length - 1 ? `<text x="${sx(i)}" y="${sy(p.kml) - 9}" font-size="11" fill="#fff" text-anchor="middle">${csN(p.kml)}</text><text x="${sx(i)}" y="${H - 10}" font-size="11" fill="#DCE8E3" text-anchor="middle">${p.rot}</text>` : ''}`).join('')}</svg>`;
 }
@@ -55,11 +55,11 @@ rota('/operacao/consumo', async tela => {
   const chaveT = a => { if (!sem) return a.data; const d = new Date(a.data + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
   const serie = Object.entries(validos.reduce((o, a) => ((o[chaveT(a)] ||= []).push(a), o), {})).sort().map(([d, xs]) => ({ rot: `${d.slice(8)}/${d.slice(5, 7)}`, ...soma(xs) }));
   const segMot = {}; (seg || []).forEach(e => { const k = jcNorm ? jcNorm(e.motorista) : String(e.motorista || '').toUpperCase(); const x = (segMot[k] ||= { ml: 0, mls: 0, vel: 0 }); if (e.tipo === 'motor_ligado') { x.ml++; x.mls += +e.duracao_s || 0; } else x.vel++; });
-  const abMot = porMot.filter(x => x.kml < CS_META_MOT), abFr = porFrota.filter(x => x.kml < CS_META_CLI);
+  const abMot = porMot.filter(x => x.kml < CS_META_MOT), abFr = porFrota.filter(x => x.kml < CS_META_MOT);
   // sugestões montadas dos números (no estilo das plataformas de consumo): onde agir primeiro
   const sug = [];
-  if (G.kml != null) sug.push(G.kml >= CS_META_MOT ? `Média geral de ${csN(G.kml)} km/L: acima das duas metas.` : G.kml >= CS_META_CLI ? `Média geral de ${csN(G.kml)} km/L: atende o cliente (1,8), mas está abaixo da meta dos motoristas (2,0). Faltam ${csN(CS_META_MOT - G.kml)} km/L.` : `Média geral de ${csN(G.kml)} km/L: abaixo do contrato com o cliente (1,8). Prioridade alta.`);
-  abFr.slice(0, 5).forEach(x => sug.push(`Frota ${x.k}: ${csN(x.kml)} km/L, abaixo de 1,8. Pedir à manutenção para conferir bicos injetores, filtro de ar, vazamentos e calibragem dos pneus; conferir se os abastecimentos foram de tanque cheio.`));
+  if (G.kml != null) sug.push(G.kml >= CS_META_MOT ? `Média geral de ${csN(G.kml)} km/L: na meta do mês (2,0).` : G.kml >= CS_META_CLI ? `Média geral de ${csN(G.kml)} km/L: abaixo da meta do mês (2,0), mas ainda dentro do contrato com o cliente (1,8). Faltam ${csN(CS_META_MOT - G.kml)} km/L.` : `Média geral de ${csN(G.kml)} km/L: abaixo da meta do mês e do contrato com o cliente (1,8). Prioridade alta.`);
+  abFr.slice(0, 5).forEach(x => sug.push(`Frota ${x.k}: ${csN(x.kml)} km/L, abaixo da meta de 2,0. Pedir à manutenção para conferir bicos injetores, filtro de ar, vazamentos e calibragem dos pneus; conferir se os abastecimentos foram de tanque cheio.`));
   abMot.slice(0, 6).forEach(x => { const s = segMot[jcNorm ? jcNorm(x.k) : x.k]; const extra = s ? [s.ml && `${s.ml} parada(s) com motor ligado (${Math.round(s.mls / 60)} min)`, s.vel && `${s.vel} excesso(s) de velocidade`].filter(Boolean).join(' e ') : '';
     sug.push(`${x.k}: ${csN(x.kml)} km/L (meta 2,0)${extra ? `, com ${extra} no Creare` : ''}. Orientar sobre marcha lenta, rotação na faixa verde, antecipação de frenagem e velocidade constante.`); });
   if (foraFaixa.length) sug.push(`${foraFaixa.length} abastecimento(s) com km/L fora do normal (abaixo de 1 ou acima de 4): provável hodômetro digitado errado ou abastecimento parcial. Ficaram fora das médias; conferir na lista.`);
@@ -68,7 +68,7 @@ rota('/operacao/consumo', async tela => {
   const card = (cor, t, n, sub) => `<div class="pl-c" style="--cor:${cor}"><h3>${PL_IC.caminhao}${t}</h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const nome = `Consumo de diesel ${dataBR(ini).replace(/\//g, '-')} a ${dataBR(fim).replace(/\//g, '-')}`;
   tela.innerHTML = `<div class="pl-wrap">
-    <div class="topo"><div><h1>Consumo de diesel</h1><p class="sub">Média km/L por frota e por motorista, dos abastecimentos lançados. Metas: 1,8 km/L (cliente) e 2,0 km/L (motoristas).</p></div>
+    <div class="topo"><div><h1>Consumo de diesel</h1><p class="sub">Média km/L por frota e por motorista, dos abastecimentos lançados. Meta do mês: 2,0 km/L (o contrato com o cliente é 1,8).</p></div>
       <div class="acoes"><button class="btn" data-cexp="png">Imagem (PNG)</button><button class="btn" data-cexp="pdf">PDF</button><a class="btn" href="#/operacao/abastecimentos">Abastecimentos</a></div></div>
     <form class="filtros pl-barra" id="cs-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label><button class="btn prim">Ver</button>
       <button type="button" class="btn" data-per="7">Últimos 7 dias</button><button type="button" class="btn" data-per="30">Últimos 30 dias</button></form>
@@ -76,11 +76,11 @@ rota('/operacao/consumo', async tela => {
     <div id="cs-exp"><div class="pl-painel">
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>CONSUMO DE <b>DIESEL</b></h1><p>MÉDIA KM/L · ABASTECIMENTOS LANÇADOS</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
       <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-        ${card(csCor(G.kml), 'Média geral', G.kml == null ? '—' : csN(G.kml), `km/L · meta cliente 1,8 · motoristas 2,0`)}
+        ${card(csCor(G.kml), 'Média geral', G.kml == null ? '—' : csN(G.kml), `km/L · meta do mês 2,0`)}
         ${card('#56A8E8', 'Km rodados', Math.round(G.km).toLocaleString('pt-BR'), `${validos.length} abastecimento(s) na média · ${csN(G.n ? G.km / G.n : 0, 0)} km por abastecimento`)}
         ${card('#DDA936', 'Diesel', csN(G.lit, 0) + ' L', `${brl(G.r)} · ${G.km ? brl(G.r / G.km) : '—'} por km`)}
-        ${card(abFr.length ? '#EB5757' : '#2BB673', 'Frotas abaixo de 1,8', abFr.length, `de ${porFrota.length} frota(s) com dados`)}
-        ${card(abMot.length ? '#E2B93B' : '#2BB673', 'Motoristas abaixo de 2,0', abMot.length, `de ${porMot.length} motorista(s) com dados`)}</div>
+        ${card(!porFrota.length ? '#9AA5B1' : abFr.length ? '#EB5757' : '#2BB673', 'Frotas abaixo da meta', porFrota.length ? abFr.length : '—', porFrota.length ? `de ${porFrota.length} frota(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}
+        ${card(!porMot.length ? '#9AA5B1' : abMot.length ? '#EB5757' : '#2BB673', 'Motoristas abaixo da meta', porMot.length ? abMot.length : '—', porMot.length ? `de ${porMot.length} motorista(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}</div>
       <div class="pl-grade" style="margin-top:14px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         <div class="pl-c" style="--cor:#56A8E8"><h3>${PL_IC.caminhao}km/L por frota</h3>${csBarras(porFrota, x => x.k)}</div>
         <div class="pl-c" style="--cor:#2BB673"><h3>${PL_IC.pessoa}km/L por motorista</h3>${csBarras(porMot, x => x.k)}</div></div>
@@ -91,7 +91,7 @@ rota('/operacao/consumo', async tela => {
       ${todos.slice().reverse().map(a => { const v = a.kml, fora = v != null && (v < 1 || v > 4);
         return `<tr class="clicavel" onclick="location.hash='#/operacao/abastecimentos/ver/${a.id}'"><td class="nowrap">${csDH(a)}</td><td class="mono">${esc(a.numero)}</td><td><b>${esc(a.frota)}</b></td><td class="mono">${esc(a.placa || '')}</td><td>${esc(a.motorista || '—')}</td><td>${esc(a.posto_nome || a.posto || '')}</td>
         <td class="num">${csN(a.litros)}</td><td class="num">${+a.km ? (+a.km).toLocaleString('pt-BR') : '—'}</td><td class="num">${a.kmInt ? a.kmInt.toLocaleString('pt-BR') : '—'}</td><td class="num"><b style="color:${fora ? '#9AA5B1' : csCor(v)}">${v == null ? '—' : csN(v)}</b></td>
-        <td>${v == null ? (+a.km ? '<span class="tag">sem abastecimento anterior com km</span>' : '<span class="tag">sem km</span>') : fora ? '<span class="tag">fora do normal · fora da média</span>' : v >= CS_META_MOT ? '<span class="tag verde">na meta</span>' : v >= CS_META_CLI ? '<span class="tag amarelo">abaixo de 2,0</span>' : '<span class="tag vermelho">abaixo de 1,8</span>'}</td></tr>`; }).join('')}</tbody></table></div>`
+        <td>${v == null ? (+a.km ? '<span class="tag">sem abastecimento anterior com km</span>' : '<span class="tag">sem km</span>') : fora ? '<span class="tag">fora do normal · fora da média</span>' : v >= CS_META_MOT ? '<span class="tag verde">na meta</span>' : v >= CS_META_CLI ? '<span class="tag amarelo">abaixo da meta (acima de 1,8 do cliente)</span>' : '<span class="tag vermelho">abaixo da meta e do cliente</span>'}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<div class="vazio">Nenhum abastecimento de diesel de frota VER no período.</div>'}
       <p class="muted">Km rodado = km deste abastecimento − km do abastecimento anterior do mesmo veículo; o primeiro lançamento mostra o km, mas não tem km rodado nem km/L. km/L = km rodado ÷ litros abastecidos. Abastecimento parcial distorce o valor de um lançamento, mas não a média do período. As médias somam km e litros (não é média de médias). Só diesel e frotas VER; valores abaixo de 1 ou acima de 4 km/L ficam fora das médias por indicarem erro de lançamento.${ed ? '' : ''}</p></div></div>`;
   const f = $('#cs-f', tela), ir = d => { location.hash = '#/operacao/consumo?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
