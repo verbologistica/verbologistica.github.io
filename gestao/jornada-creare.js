@@ -60,7 +60,9 @@ function jcMedir(j) {
   return { ...j, t, dur, trab, inter, dirMax, frotas, al, aberta: Date.now() - j.ultimoFim < 15 * 60000 && !j.fimMarcado };
 }
 // jornada acima de 12h exige tratativa da torre; a tratativa é achada pelo motorista e pelo início (tolerância de 30 min)
-const jcExige = j => !j.curto && j.trab > JC.LIMITE_H;
+// a exigência vale de 28/11/2026 em diante; jornadas anteriores aparecem, mas não pedem justificativa
+const JC_DESDE = new Date('2026-11-28T00:00:00-03:00').getTime();
+const jcExige = j => !j.curto && j.trab > JC.LIMITE_H && j.ini >= JC_DESDE;
 const jcTrat = (j, trats) => (trats || []).find(x => x.motorista_norm === jcNorm(j.nome) && Math.abs(new Date(x.inicio).getTime() - j.ini) <= JC.TOL_MIN * 6e4);
 const jcPendentes = (js, trats) => js.filter(j => jcExige(j) && !jcTrat(j, trats));
 async function jcCarregar(ini, fim) {
@@ -124,7 +126,7 @@ rota('/operacao/jornadas/creare', async tela => {
   let D, cols;
   try { [D, cols] = await Promise.all([jcCarregar(ini, fim), api.listar('v_colaboradores_basico', 'select=id,nome,cargo&order=nome').catch(() => [])]); } catch (err) { falha(err); return; }
   if (D == null) { tela.innerHTML = '<div class="cartao vazio">Sem permissão para ver o controle de jornada.</div>'; return; }
-  const { js: todas, trats } = D, pend = jcPendentes(todas, trats), a12 = todas.filter(jcExige);
+  const { js: todas, trats } = D, pend = jcPendentes(todas, trats), a12 = todas.filter(j => !j.curto && j.trab > JC.LIMITE_H);
   const mapa = new Map(cols.map(c => [jcNorm(c.nome), c]));
   const nomes = [...new Set(todas.map(j => j.nome))].sort((a, b) => a.localeCompare(b));
   const semCad = nomes.filter(n => !mapa.has(jcNorm(n)));
@@ -151,7 +153,7 @@ rota('/operacao/jornadas/creare', async tela => {
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>CONTROLE DE <b>JORNADA</b></h1><p>CREARE · APONTAMENTOS DOS MOTORISTAS</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
       <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
         ${card('#56A8E8', 'Jornadas', reais.length, `${nomes.length} motoristas · média ${jcH(media)}`)}
-        ${card('#EB5757', 'Acima de 12h', a12.length, a12.length ? `${a12.length - pend.length} justificada(s) · ${pend.length} sem justificativa` : 'nenhuma no período')}
+        ${card('#EB5757', 'Acima de 12h', a12.length, a12.length ? `${a12.filter(j => jcTrat(j, trats)).length} justificada(s) · ${pend.length} pendente(s)` : 'nenhuma no período')}
         ${card('#E2B93B', 'Acima de 10h', a10, 'limite de 8h + 2h extras')}
         ${card('#F2994A', 'Interjornada abaixo de 11h', conta('Interjornada'), 'descanso entre jornadas')}
         ${card('#C5A3FF', 'Direção sem pausa', conta('direção sem pausa'), 'mais de 5h30 sem 30 min de pausa')}</div>
@@ -161,7 +163,7 @@ rota('/operacao/jornadas/creare', async tela => {
       <div class="pl-c" style="--cor:#EB5757;margin-top:14px"><h3>${PL_IC.alerta}Jornadas acima de 12h · justificativa e ação da torre</h3>
         ${a12.length ? `<table class="jc-t"><thead><tr><th>MOTORISTA</th><th>FROTA</th><th>INÍCIO</th><th>FIM</th><th>JORNADA</th><th>AÇÃO TOMADA E JUSTIFICATIVA</th></tr></thead><tbody>
           ${a12.map(j => { const t = jcTrat(j, trats); return `<tr><td><b>${esc(j.nome)}</b></td><td>${esc(j.frotas.join(', '))}</td><td>${jcHora(j.ini)}</td><td>${j.aberta ? 'em andamento' : jcHora(j.fim)}</td><td><b>${jcH(j.trab)}</b></td>
-            <td>${t ? `${esc(t.acao)}${t.acao_detalhe ? ' · ' + esc(t.acao_detalhe) : ''}<div style="color:#9FB8AE">${esc(t.justificativa)}</div>` : '<span style="color:#F2994A;font-weight:700">Sem justificativa da torre</span>'}</td></tr>`; }).join('')}</tbody></table>`
+            <td>${t ? `${esc(t.acao)}${t.acao_detalhe ? ' · ' + esc(t.acao_detalhe) : ''}<div style="color:#9FB8AE">${esc(t.justificativa)}</div>` : jcExige(j) ? '<span style="color:#F2994A;font-weight:700">Sem justificativa da torre</span>' : '<span style="color:#9FB8AE">antes de 28/11 (não exige)</span>'}</td></tr>`; }).join('')}</tbody></table>`
           : '<div style="color:#9FB8AE;padding:8px 0">Nenhuma jornada acima de 12h no período.</div>'}</div>
     </div></div>
     ${semCad.length ? `<div class="cartao" style="border-left:4px solid #E2B93B;margin-top:12px"><b>${semCad.length} de ${nomes.length} nomes do Creare não batem com o cadastro de colaboradores</b>

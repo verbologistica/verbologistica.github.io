@@ -35,7 +35,9 @@ if (ROTAS['/operacao/painel']) {
 const TORRE_SEG_DIAS = 7, TORRE_EVID = 'Evidência da tratativa da torre';
 const TORRE_SEG_ACOES = ['Contato com o motorista e orientação', 'Motorista parado para descanso', 'Advertência encaminhada ao RH/DP', 'Treinamento / reciclagem agendado', 'Ajuste de rota ou de escala', 'Outra ação'];
 const TORRE_SEG_TIPO = { velocidade: 'Excesso de velocidade', conducao_continua: 'Condução sem pausa', motor_ligado: 'Parado com motor ligado' };
+const TORRE_DESDE = new Date('2026-11-28T00:00:00-03:00').toISOString();   // alertas e bloqueio valem de 28/11/2026 em diante
 async function torreSegPendentes(desde) {
+  if (desde < TORRE_DESDE) desde = TORRE_DESDE;
   const ev = await api.listar('seguranca_eventos', `fonte=eq.creare&acao=eq.${encodeURIComponent('Válido')}&inicio=gte.${desde}&order=inicio.desc&limit=2000&select=*,eq:equipamentos(codigo_frota)`).catch(() => []);
   if (!ev.length) return { ev: [], tr: [] };
   const tr = await api.listar('seguranca_tratativas', `evento_id=in.(${ev.map(e => e.id).join(',')})`).catch(() => []);
@@ -95,7 +97,7 @@ rota('/operacao/seguranca/tratativas', async tela => {
   let sg; try { sg = await torreSegPendentes(new Date(ini + 'T00:00:00-03:00').toISOString()); } catch (err) { falha(err); return; }
   const ev = sg.ev.filter(e => e.inicio <= new Date(fim + 'T23:59:59-03:00').toISOString()), trat = id => sg.tr.find(t => t.evento_id === id), pend = ev.filter(e => !trat(e.id));
   const anx = ev.length ? await api.listar('anexos', `entidade=eq.seg_evento&cancelado_em=is.null&descricao=eq.${encodeURIComponent(TORRE_EVID)}&entidade_id=in.(${ev.map(e => e.id).join(',')})&select=entidade_id,nome_original,caminho_arquivo`).catch(() => []) : [];
-  tela.innerHTML = `<div class="topo"><div><h1>Tratativas de segurança da torre</h1><p class="sub">Alertas do Creare validados pela central. A torre registra a ação tomada com evidência em anexo; enquanto faltar, o sistema pisca, apita e não exporta os painéis.</p></div>
+  tela.innerHTML = `<div class="topo"><div><h1>Tratativas de segurança da torre</h1><p class="sub">Alertas do Creare validados pela central, de 28/11/2026 em diante. A torre registra a ação tomada com evidência em anexo; enquanto faltar, o sistema pisca, apita e não exporta os painéis.</p></div>
       <div class="acoes"><a class="btn" href="#/operacao/seguranca">Painel de segurança</a></div></div>
     <form class="filtros cartao" id="st-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label><button class="btn prim">Ver</button></form>
     ${pend.length ? `<div class="jc-faixa" style="margin:12px 0;padding:10px 14px;border-radius:10px;font-weight:700;animation:moPisca 1s steps(1) infinite">⚠ ${pend.length} alerta(s) validado(s) sem tratativa da torre</div>` : ''}
