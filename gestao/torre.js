@@ -122,7 +122,7 @@ if (ROTAS['/operacao/seguranca']) {
     // só aparece quando há pendência de 28/11 em diante; sem pendência, fica só o atalho para o histórico
     alvo?.insertAdjacentHTML('afterend', n ? `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;animation:moPisca 1s steps(1) infinite">
       ⚠ ${n} alerta(s) de segurança validado(s) pelo Creare sem tratativa da torre<a class="btn peq" href="#/operacao/pendencias" style="margin-left:auto">Registrar tratativa</a></div>`
-      : `<div style="margin:-4px 0 10px;text-align:right"><a href="#/operacao/seguranca/tratativas" style="font-size:13px">Histórico de tratativas da torre</a></div>`); });
+      : `<div style="margin:-4px 0 10px;text-align:right"><a href="#/operacao/pendencias/historico" style="font-size:13px">Histórico de justificativas da torre</a></div>`); });
 }
 
 // ---------- exportação bloqueada enquanto houver justificativa pendente ----------
@@ -165,7 +165,7 @@ rota('/operacao/pendencias', async tela => {
   let p; try { p = await torrePendencias(); } catch (err) { falha(err); return; }
   const btn = (k, i) => ed ? `<button type="button" class="btn peq prim" data-pd="${k}:${i}">Justificar</button>` : '<span class="tag vermelho">Pendente</span>';
   const sec = (tit, onde, cab, linhas) => `<div class="cartao"><h2>${tit}</h2><p class="muted" style="margin-top:-4px">${onde}</p><div class="tabela-wrap"><table class="tabela compacta"><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
-  tela.innerHTML = `<div class="topo"><div><h1>Pendências da torre</h1><p class="sub">O que falta justificar, de 28/11/2026 em diante. Enquanto houver item aqui, o sistema pisca, apita e não exporta os painéis. Sem itens, o alerta some.</p></div></div>
+  tela.innerHTML = `<div class="topo"><div><h1>Pendências da torre</h1><p class="sub">O que falta justificar, de 28/11/2026 em diante. Enquanto houver item aqui, o sistema pisca, apita e não exporta os painéis. Sem itens, o alerta some.</p></div><div class="acoes"><a class="btn" href="#/operacao/pendencias/historico">Histórico de justificativas</a></div></div>
     ${!p.total ? '<div class="cartao" style="border-left:4px solid #2BB673"><b>Nada pendente.</b> <span class="muted">Todas as justificativas da torre estão em dia.</span></div>' : ''}
     ${p.saP.length ? sec(`Tempo sem apontamento (${p.saP.length})`, 'Hoje, a partir de 15 minutos sem apontamento do motorista no Creare.', ['Frota', 'Motorista', 'Início', 'Duração', 'Situação'],
       p.saP.map((x, i) => `<tr><td><b>${esc(x.codigo || x.placa)}</b></td><td>${esc(x.motorista || 'Não identificado')}</td><td class="nowrap">${dataHoraBR(x.inicio)}</td><td>${plH(x.horas)}</td><td>${x.em_aberto ? '<span class="tag vermelho">em aberto</span>' : '<span class="tag amarelo">encerrado sem justificativa</span>'}</td><td>${btn('sa', i)}</td></tr>`).join('')) : ''}
@@ -187,3 +187,48 @@ if (typeof desenharCasca === 'function') { const _dc = desenharCasca;
     if (torrePainel()) { const alvo = document.querySelector('nav.lateral a[href="#/operacao/painel"]');
       if (alvo) { document.querySelectorAll('nav.lateral a.ativo').forEach(x => x.classList.remove('ativo')); alvo.classList.add('ativo'); } }
     return r; }; }
+
+// ---------- Histórico de justificativas da torre: tudo o que já foi justificado (tempo sem apontamento, jornada, segurança), com autor, data e evidência ----------
+rota('/operacao/pendencias/historico', async tela => {
+  const P = estado.params, hoje = hojeISO(), ini = P.get('de') || '2026-11-28', fim = P.get('ate') || hoje, tipo = P.get('tipo') || '', ed = tem('administrador', 'operacao');
+  const pi = new Date(ini + 'T00:00:00-03:00').toISOString(), pf = new Date(fim + 'T23:59:59-03:00').toISOString();
+  let sa, jt, st, us;
+  try { [sa, jt, st, us] = await Promise.all([
+    tipo && tipo !== 'sa' ? [] : api.listar('apontamento_justificativas', `inicio=gte.${pi}&inicio=lte.${pf}&order=inicio.desc&limit=2000&select=*,eq:equipamentos(codigo_frota)`),
+    tipo && tipo !== 'jor' ? [] : api.listar('jornada_tratativas', `inicio=gte.${pi}&inicio=lte.${pf}&order=inicio.desc&limit=2000`),
+    tipo && tipo !== 'seg' ? [] : api.listar('seguranca_tratativas', 'order=criado_em.desc&limit=2000&select=*,ev:seguranca_eventos(id,inicio,tipo,motorista,placa,valor,limite,acao_por,eq:equipamentos(codigo_frota))'),
+    api.listar('usuarios', 'select=id,nome').catch(() => [])]); } catch (err) { falha(err); return; }
+  st = (st || []).filter(t => t.ev && t.ev.inicio >= pi && t.ev.inicio <= pf);
+  const nome = id => (us.find(u => u.id === id) || {}).nome || '—';
+  const ids = [...sa.map(x => x.id), ...st.map(t => t.evento_id)];
+  const anx = ids.length ? await api.listar('anexos', `cancelado_em=is.null&entidade=in.(apont_justif,seg_evento)&entidade_id=in.(${ids.join(',')})&select=entidade,entidade_id,nome_original,caminho_arquivo,descricao`).catch(() => []) : [];
+  const anxDe = (ent, id) => anx.filter(a => a.entidade === ent && a.entidade_id === id && (ent !== 'seg_evento' || a.descricao === TORRE_EVID))
+    .map(a => `<span class="anexo" data-arquivo="${esc(a.caminho_arquivo)}">📎 ${esc(a.nome_original || 'arquivo')}</span>`).join(' ') || '<span class="muted">—</span>';
+  const L = [
+    ...sa.map((x, i) => ({ t: 'sa', i, quando: x.inicio, tipo: 'Tempo sem apontamento', frota: x.eq?.codigo_frota || '', mot: x.motorista || 'Não identificado',
+      oque: `<b>${esc(PL_RESP?.[x.responsabilidade] || x.responsabilidade || '')}</b>${x.em_manutencao ? ' · em manutenção' : ''}${x.contato_motorista ? ' · houve contato com o motorista' : ''}${x.chamado_creare ? ' · chamado Creare ' + esc(x.chamado_creare) : ''}<div class="muted">${esc(x.explicacao || '')}</div>`,
+      por: nome(x.criado_por), em: x.criado_em, anx: anxDe('apont_justif', x.id) })),
+    ...jt.map((x, i) => ({ t: 'jor', i, quando: x.inicio, tipo: `Jornada acima de 12h (${jcH(x.horas)})`, frota: x.frota || '', mot: x.motorista,
+      oque: `<b>${esc(x.acao)}</b>${x.acao_detalhe ? ' · ' + esc(x.acao_detalhe) : ''}<div class="muted">${esc(x.justificativa)}</div>`, por: nome(x.alterado_por || x.criado_por), em: x.alterado_em || x.criado_em, anx: '<span class="muted">—</span>' })),
+    ...st.map((x, i) => ({ t: 'seg', i, quando: x.ev.inicio, tipo: `${TORRE_SEG_TIPO[x.ev.tipo] || x.ev.tipo}${x.ev.valor ? ' · ' + esc(x.ev.valor) + (x.ev.tipo === 'velocidade' ? ' km/h' : '') : ''}`, frota: x.ev.eq?.codigo_frota || x.ev.placa || '', mot: x.ev.motorista || '',
+      oque: `<b>${esc(x.acao)}</b><div class="muted">${esc(x.tratativa)}</div>`, por: nome(x.alterado_por || x.criado_por), em: x.alterado_em || x.criado_em, anx: anxDe('seg_evento', x.evento_id) }))
+  ].sort((a, b) => String(b.quando).localeCompare(String(a.quando)));
+  const pend = await torrePendencias().catch(() => ({ total: 0 }));
+  tela.innerHTML = `<div class="topo"><div><h1>Histórico de justificativas da torre</h1><p class="sub">Tudo o que a torre já justificou: tempo sem apontamento, jornada acima de 12h e alerta de segurança validado pelo Creare, com quem registrou, quando e a evidência.</p></div>
+      <div class="acoes"><a class="btn ${pend.total ? 'prim' : ''}" href="#/operacao/pendencias">${pend.total ? `Pendências (${pend.total})` : 'Pendências: nada pendente'}</a></div></div>
+    <form class="filtros cartao" id="hj-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label>
+      <select name="tipo"><option value="">Todos os tipos</option><option value="sa" ${tipo === 'sa' ? 'selected' : ''}>Tempo sem apontamento</option><option value="jor" ${tipo === 'jor' ? 'selected' : ''}>Jornada acima de 12h</option><option value="seg" ${tipo === 'seg' ? 'selected' : ''}>Segurança validada pelo Creare</option></select><button class="btn prim">Ver</button></form>
+    <div class="cartao">${L.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data e hora do fato</th><th>Tipo</th><th>Frota</th><th>Motorista</th><th>Justificativa / ação</th><th>Evidência</th><th>Registrado por</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>
+      ${L.map((x, k) => `<tr><td class="nowrap">${dataHoraBR(x.quando)}</td><td><b>${x.tipo}</b></td><td>${esc(x.frota)}</td><td>${esc(x.mot)}</td><td style="min-width:240px">${x.oque}</td><td>${x.anx}</td>
+        <td>${esc(x.por)}<div class="muted" style="font-size:11px">${dataHoraBR(x.em)}</div></td>${ed ? `<td><button type="button" class="btn peq" data-hj="${k}">Corrigir</button></td>` : ''}</tr>`).join('')}</tbody></table></div>`
+      : '<div class="vazio">Nenhuma justificativa no período.</div>'}</div>`;
+  $('#hj-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/operacao/pendencias/historico?' + new URLSearchParams({ de: d.de, ate: d.ate, ...(d.tipo ? { tipo: d.tipo } : {}) }); };
+  $$('[data-hj]', tela).forEach(b => b.onclick = async () => { const x = L[+b.dataset.hj]; let ok = false;
+    if (x.t === 'sa') { const r = sa[x.i]; ok = await torreSaJustificar({ codigo: r.eq?.codigo_frota || '', motorista: r.motorista, inicio: r.inicio, horas: null, equipamento_id: r.equipamento_id, justificativa: r }); }
+    else if (x.t === 'jor') { const r = jt[x.i]; const ms = new Date(r.inicio).getTime();
+      ok = await jcJustificar({ nome: r.motorista, frotas: [r.frota || ''], ini: ms, fim: r.fim ? new Date(r.fim).getTime() : ms, aberta: false, trab: +r.horas || 0, t: { direcao: 0, espera: 0 } }, r); }
+    else { const r = st[x.i]; ok = await torreSegTratar(r.ev, r); }
+    if (ok) { await torreChecar(); navegar(); } });
+});
+// a tela antiga de tratativas de segurança passa a abrir o histórico (filtrado em segurança)
+rota('/operacao/seguranca/tratativas', () => { location.hash = '#/operacao/pendencias/historico?tipo=seg'; });
