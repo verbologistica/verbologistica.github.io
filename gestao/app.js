@@ -421,6 +421,8 @@ const MENU = [
   ['Fechamentos do CCO', '#/fechamentos?setor=cco', ['administrador', 'fch:cco'], 'calendario_ok', 'fch_cco', true],
   ['grupo', 'Manutenção', 'chave'],
   ['Painel da manutenção', '#/manut', P_MAN, 'painel', 'manut_preventivas_vencidas', true],
+  ['Indicadores da manutenção', '#/manut/indicadores', P_MAN, 'painel', null, true],
+  ['Painel da TV', '#/manut/tv', P_MAN, 'monitor', null, true],
   ['DM das frotas', '#/operacao/dm', [...P_MAN, 'operacao', 'ssma'], 'monitor', null, true],
   ['Ordens de serviço', '#/manut/os', [...P_MAN, 'almoxarifado', 'financeiro'], 'maleta', 'manut_os_abertas', true],
   ['Checklists da OS', '#/manut/checklists', P_MAN, 'checklist', null, true],

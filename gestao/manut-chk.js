@@ -72,10 +72,10 @@ function mcCampo(i, r, F, so = false) {
       : `<select name="v_${id}" ${dis}><option value="">Selecione…</option>${ops.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`; }
   else { const f = i.formato, tp = { data: 'date', hora: 'time', data_hora: 'datetime-local' }[f] || 'text', im = ['numero', 'km', 'moeda'].includes(f) ? 'inputmode="decimal"' : ['cpf', 'telefone'].includes(f) ? 'inputmode="numeric"' : '';
     campo = `<input name="v_${id}" type="${tp}" ${im} value="${esc(v)}" ${f === 'placa' ? 'style="text-transform:uppercase" maxlength="8"' : ''} placeholder="${esc(MC_FMT[f] || '')}" ${dis}>`; }
-  const precisaFoto = i.foto_obrigatoria || i.foto_nc;
+  const precisaFoto = i.foto_obrigatoria || i.tipo === 'conforme';
   return `<div class="mc-item ${v === 'nc' ? 'nc' : ''}" data-item="${id}"><div class="rot">${esc(i.rotulo)}${i.obrigatorio ? ' <span style="color:#C62828">*</span>' : ''}${i.critico ? ' <span class="tag vermelho">crítico</span>' : ''}</div>${i.ajuda ? `<div class="aj">${esc(i.ajuda)}</div>` : ''}
     <div style="margin-top:6px">${campo}</div>
-    <label class="campo" style="margin-top:6px" data-obs="${id}"><span class="muted" style="font-size:12px">Observação${i.tipo === 'conforme' ? ' (obrigatória se não conforme)' : ''}</span><input name="obs_${id}" value="${esc(r?.obs || '')}" ${dis}></label>
+    <label class="campo" style="margin-top:6px" data-obs="${id}"><span class="muted" style="font-size:12px">Observação${i.tipo === 'conforme' ? ' (se não conforme: descreva a situação)' : ''}</span><input name="obs_${id}" value="${esc(r?.obs || '')}" ${dis}></label>
     ${precisaFoto ? `<label class="campo" style="margin-top:6px"><span class="muted" style="font-size:12px">Foto${i.foto_obrigatoria ? ' (obrigatória)' : ' (obrigatória se não conforme)'}${r?.foto ? ' · <b style="color:#00684A">✓ já anexada</b>' : ''}</span>${so ? '' : `<input type="file" name="f_${id}" accept="image/*" capture="environment">`}</label>` : ''}</div>`;
 }
 function mcFormItens(itens, resp, F, so = false) {
@@ -102,8 +102,9 @@ function mcValidar(itens, R, concluir) {
     const ef = mcFmtErro(i, r.v); if (ef) return ef;
     if (!concluir) continue;
     if (i.obrigatorio && vazio) return `Responda: "${i.rotulo}".`;
-    if (r.v === 'nc' && !r.obs) return `"${i.rotulo}": descreva a não conformidade na observação.`;
-    if (((r.v === 'nc' && i.foto_nc) || i.foto_obrigatoria) && !r.foto && !r._file) return `"${i.rotulo}": tire/anexe a foto.`;
+    if (r.v === 'nc' && !r.obs) return `"${i.rotulo}": não conforme — descreva a situação na observação.`;
+    if (r.v === 'nc' && !r.foto && !r._file) return `"${i.rotulo}": não conforme — tire ou anexe a foto.`;
+    if (i.foto_obrigatoria && !r.foto && !r._file) return `"${i.rotulo}": tire ou anexe a foto.`;
   }
   return null;
 }
@@ -132,7 +133,7 @@ rota('/manut/checklists/:id', async (tela, id) => {
   const alterado = m.versao > 0 && (its.some(i => new Date(i.atualizado_em) > new Date(new Date(m.publicado_em).getTime() + 3000)) ||
     JSON.stringify(its.map(i => i.id)) !== JSON.stringify((m.itens_pub || []).map(i => i.id)));
   const resumo = i => [MC_TIPOS[i.tipo], i.tipo === 'formatado' && MC_FMT[i.formato], i.tipo === 'lista' && (i.fonte === 'personalizada' ? (i.opcoes || []).join(' / ') : MC_FONTE[i.fonte]), i.multipla && 'várias escolhas',
-    i.critico && 'CRÍTICO (bloqueia a saída)', i.obrigatorio ? 'obrigatório' : 'opcional', i.foto_nc && 'foto se NC', i.foto_obrigatoria && 'foto obrigatória'].filter(Boolean).join(' · ');
+    i.critico && 'CRÍTICO (bloqueia a saída)', i.obrigatorio ? 'obrigatório' : 'opcional', i.foto_obrigatoria && 'foto obrigatória'].filter(Boolean).join(' · ');
   tela.innerHTML = `<div class="topo"><div><h1>${novo ? 'Novo checklist' : esc(m.codigo + ' · ' + m.nome)}</h1>
       <p class="sub">${novo ? 'Preencha o cabeçalho, salve e depois inclua os itens.' : `${MC_MOM[m.momento]} · ${m.situacao === 'arquivado' ? 'arquivado' : m.versao ? `publicado na versão ${m.versao} em ${dataHoraBR(m.publicado_em)}` : 'rascunho (ainda não vale nas OS)'}${alterado ? ' · <span class="tag amarelo">há alterações não publicadas</span>' : ''}`}</p></div>
     <div class="acoes">${!novo ? `<button class="btn" id="mc-prev">Pré-visualizar</button><button class="btn" id="mc-pdf">⬇ PDF em branco</button>` : ''}
@@ -173,7 +174,7 @@ rota('/manut/checklists/:id', async (tela, id) => {
       <label class="campo largo" id="b-ops">Opções (uma por linha) *<textarea name="opcoes" rows="4">${esc((i?.opcoes || []).join('\n'))}</textarea></label>
       <label class="campo" id="b-mul"><span><input type="checkbox" name="multipla" ${i?.multipla ? 'checked' : ''}> Permite marcar mais de uma opção</span></label>
       <label class="campo"><span><input type="checkbox" name="obrigatorio" ${i ? (i.obrigatorio ? 'checked' : '') : 'checked'}> Resposta obrigatória</span></label>
-      <label class="campo" id="b-fnc"><span><input type="checkbox" name="foto_nc" ${i?.foto_nc ? 'checked' : ''}> Exigir foto quando não conforme</span></label>
+      <p class="muted largo" id="b-fnc" style="margin:0">Não conforme sempre exige a descrição da situação e a foto.</p>
       <label class="campo"><span><input type="checkbox" name="foto_obrigatoria" ${i?.foto_obrigatoria ? 'checked' : ''}> Exigir foto sempre</span></label>
       ${m.momento === 'pre_uso' ? `<label class="campo largo" id="b-crit"><span><input type="checkbox" name="critico" ${i?.critico ? 'checked' : ''}> Item crítico: reprovado bloqueia a saída do veículo e abre OS urgente</span></label>` : ''}</div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`,
