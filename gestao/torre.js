@@ -4,14 +4,13 @@
 
 // ---------- painéis da torre: todos exportáveis, na ordem pedida ----------
 if (typeof PL_HUB !== 'undefined') {
-  const ord = ['seguranca', 'jornada', 'logistico', 'cavalos', 'carretas', 'viagens', 'consumo', 'operacional'];
+  const ord = ['seguranca', 'jornada', 'logistico', 'viagens', 'consumo', 'operacional'];
   const por = (k, t, h) => { const x = PL_HUB.find(z => z[0] === k); if (x) { x[1] = t; x[2] = h; } else PL_HUB.push([k, t, h, 1]); };
   por('jornada', 'Controle de jornada', '#/operacao/jornadas/creare');
-  por('cavalos', 'Cavalos', '#/operacao/painel/cavalos');
-  por('carretas', 'Carretas', '#/operacao/painel/carretas');
   por('consumo', 'Consumo de diesel', '#/operacao/consumo');
   PL_HUB.forEach(h => { if (ord.includes(h[0])) h[3] = 1; });
-  const novo = PL_HUB.filter(h => h[0] !== 'dm').sort((a, b) => (ord.indexOf(a[0]) + 1 || 99) - (ord.indexOf(b[0]) + 1 || 99));
+  // Cavalos e Carretas não entram nos painéis (pedido da Ana, 28/11)
+  const novo = PL_HUB.filter(h => !['dm', 'cavalos', 'carretas'].includes(h[0])).sort((a, b) => (ord.indexOf(a[0]) + 1 || 99) - (ord.indexOf(b[0]) + 1 || 99));
   PL_HUB.splice(0, PL_HUB.length, ...novo);
 }
 
@@ -32,17 +31,26 @@ if (ROTAS['/operacao/painel']) {
   ['cavalos', 'carretas'].forEach(a => rota('/operacao/painel/' + a, tela => { estado.params.set('aba', a); return ROTAS['/operacao/painel'](tela); }));
 }
 
-// ---------- o que espera justificativa da torre ----------
+// ---------- o que espera justificativa da torre: parada sem apontamento, jornada acima de 12h e alerta de segurança validado pelo Creare ----------
+const TORRE_SEG_DIAS = 7, TORRE_EVID = 'Evidência da tratativa da torre';
+const TORRE_SEG_ACOES = ['Contato com o motorista e orientação', 'Motorista parado para descanso', 'Advertência encaminhada ao RH/DP', 'Treinamento / reciclagem agendado', 'Ajuste de rota ou de escala', 'Outra ação'];
+const TORRE_SEG_TIPO = { velocidade: 'Excesso de velocidade', conducao_continua: 'Condução sem pausa', motor_ligado: 'Parado com motor ligado' };
+async function torreSegPendentes(desde) {
+  const ev = await api.listar('seguranca_eventos', `fonte=eq.creare&acao=eq.${encodeURIComponent('Válido')}&inicio=gte.${desde}&order=inicio.desc&limit=2000&select=*,eq:equipamentos(codigo_frota)`).catch(() => []);
+  if (!ev.length) return { ev: [], tr: [] };
+  const tr = await api.listar('seguranca_tratativas', `evento_id=in.(${ev.map(e => e.id).join(',')})`).catch(() => []);
+  return { ev, tr };
+}
 async function torrePendencias() {
   const h0 = new Date(); h0.setHours(0, 0, 0, 0);
-  const [sa, comp, jd] = await Promise.all([
+  const [sa, jd, sg] = await Promise.all([
     api.rpc('apontamentos_sem_registro', { p_ini: h0.toISOString(), p_fim: new Date().toISOString() }).catch(() => []),
-    api.rpc('painel_frota_composicao', {}).catch(() => null),
-    typeof jcCarregar === 'function' ? jcCarregar(somaDias(hojeISO(), -2), hojeISO()).catch(() => null) : null]);
+    typeof jcCarregar === 'function' ? jcCarregar(somaDias(hojeISO(), -2), hojeISO()).catch(() => null) : null,
+    torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())]);
   const saP = (sa || []).filter(x => x.exige !== false && ['em_aberto', 'pendente'].includes(x.situacao));
-  const par = (comp?.itens || []).filter(x => /^parado/.test(x.situacao) && !x.motivo);
   const jor = jd ? jcPendentes(jd.js, jd.trats) : [];
-  return { saP, par, jor, total: saP.length + par.length + jor.length, em: Date.now() };
+  const seg = sg.ev.filter(e => !sg.tr.some(t => t.evento_id === e.id));
+  return { saP, jor, seg, total: saP.length + jor.length + seg.length, em: Date.now() };
 }
 let _torreP = null, _torreMudo = 0;
 async function torreChecar() {
@@ -53,18 +61,66 @@ async function torreChecar() {
   if (!el) { el = document.createElement('div'); el.id = 'torre-alerta'; document.body.append(el);
     document.head.insertAdjacentHTML('beforeend', `<style>#torre-alerta{position:fixed;left:0;right:0;bottom:0;z-index:90;padding:10px 16px;font-weight:700;animation:moPisca 1s steps(1) infinite;box-shadow:0 -4px 14px rgba(0,0,0,.25);display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}
       #torre-alerta a{color:inherit;text-decoration:underline}#torre-alerta button{margin-left:auto;background:rgba(0,0,0,.18);color:inherit;border:1px solid currentColor;border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer}</style>`); }
-  const { saP, par, jor } = _torreP, cav = par.filter(x => x.grupo === 'cavalo').length, car = par.length - cav;
+  const { saP, jor, seg } = _torreP;
   el.innerHTML = `<span>⚠ Torre: justificativas pendentes —</span>
-    ${saP.length ? `<a href="#/operacao/painel">${saP.length} parada(s) sem apontamento</a>` : ''}
-    ${cav ? `<a href="#/operacao/painel/cavalos">${cav} cavalo(s) parado(s) sem motivo</a>` : ''}
-    ${car ? `<a href="#/operacao/painel/carretas">${car} carreta(s) parada(s) sem motivo</a>` : ''}
+    ${saP.length ? `<a href="#/operacao/painel">${saP.length} tempo(s) sem apontamento</a>` : ''}
     ${jor.length ? `<a href="#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1">${jor.length} jornada(s) acima de 12h</a>` : ''}
+    ${seg.length ? `<a href="#/operacao/seguranca/tratativas">${seg.length} alerta(s) de segurança validado(s) pelo Creare</a>` : ''}
     <span style="font-weight:600">Os painéis só podem ser exportados depois das justificativas.</span>
     <button type="button" id="torre-mudo">${Date.now() < _torreMudo ? 'Som pausado' : 'Pausar som 10 min'}</button>`;
   $('#torre-mudo').onclick = () => { _torreMudo = Date.now() + 10 * 6e4; $('#torre-mudo').textContent = 'Som pausado'; };
   if (Date.now() >= _torreMudo && typeof moBip === 'function') moBip();
 }
 setInterval(torreChecar, 60000); setTimeout(torreChecar, 9000);
+
+// ---------- tratativa da torre nos alertas de segurança validados pelo Creare (com evidência em anexo) ----------
+async function torreSegTratar(e, t) {
+  const ac = t?.acao || '';
+  const r = await modal(`<form><h2>Tratativa da torre · ${esc(TORRE_SEG_TIPO[e.tipo] || e.tipo)}</h2>
+    <p class="muted"><b>${esc(e.eq?.codigo_frota || e.placa || '')}</b> · ${esc(e.motorista || '')} · ${dataHoraBR(e.inicio)}${e.valor ? ` · ${esc(e.valor)}${e.tipo === 'velocidade' ? ' km/h' : ''}` : ''}${e.limite ? ` (limite ${esc(e.limite)})` : ''} · validado no Creare por ${esc(e.acao_por || '—')}</p>
+    <div class="form"><label class="campo largo">Ação tomada *<select name="acao" required><option value="">Selecione…</option>${TORRE_SEG_ACOES.map(a => `<option ${a === ac ? 'selected' : ''}>${a}</option>`).join('')}${ac && !TORRE_SEG_ACOES.includes(ac) ? `<option selected>${esc(ac)}</option>` : ''}</select></label>
+      <label class="campo largo">Tratativa (o que foi feito e o retorno do motorista) *<textarea name="trat" rows="3" required minlength="5">${esc(t?.tratativa || '')}</textarea></label>
+      <label class="campo largo">Evidência *${t ? ' (já anexada; anexe outra se quiser)' : ''}<input type="file" name="arquivos" multiple ${t ? '' : 'required'} accept="image/*,audio/*,video/*,.pdf"></label>
+      <p class="muted largo" style="margin:0">Foto, áudio, vídeo, print da conversa com o motorista ou documento assinado. Medidas disciplinares seguem o RH/DP e o jurídico.</p></div>
+    <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar tratativa</button></div></form>`);
+  if (!r) return false;
+  try {
+    if (r.arquivos?.length) await anexar('seg_evento', e.id, r.arquivos, TORRE_EVID);
+    await api.rpc('seguranca_tratar', { p_evento: e.id, p_acao: r.acao, p_tratativa: r.trat });
+    aviso('Tratativa registrada.'); return true;
+  } catch (err) { falha(err); return false; }
+}
+rota('/operacao/seguranca/tratativas', async tela => {
+  const P = estado.params, hoje = hojeISO(), ini = P.get('de') || somaDias(hoje, -29), fim = P.get('ate') || hoje, ed = tem('administrador', 'operacao');
+  let sg; try { sg = await torreSegPendentes(new Date(ini + 'T00:00:00-03:00').toISOString()); } catch (err) { falha(err); return; }
+  const ev = sg.ev.filter(e => e.inicio <= new Date(fim + 'T23:59:59-03:00').toISOString()), trat = id => sg.tr.find(t => t.evento_id === id), pend = ev.filter(e => !trat(e.id));
+  const anx = ev.length ? await api.listar('anexos', `entidade=eq.seg_evento&cancelado_em=is.null&descricao=eq.${encodeURIComponent(TORRE_EVID)}&entidade_id=in.(${ev.map(e => e.id).join(',')})&select=entidade_id,nome_original,caminho_arquivo`).catch(() => []) : [];
+  tela.innerHTML = `<div class="topo"><div><h1>Tratativas de segurança da torre</h1><p class="sub">Alertas do Creare validados pela central. A torre registra a ação tomada com evidência em anexo; enquanto faltar, o sistema pisca, apita e não exporta os painéis.</p></div>
+      <div class="acoes"><a class="btn" href="#/operacao/seguranca">Painel de segurança</a></div></div>
+    <form class="filtros cartao" id="st-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label><button class="btn prim">Ver</button></form>
+    ${pend.length ? `<div class="jc-faixa" style="margin:12px 0;padding:10px 14px;border-radius:10px;font-weight:700;animation:moPisca 1s steps(1) infinite">⚠ ${pend.length} alerta(s) validado(s) sem tratativa da torre</div>` : ''}
+    <div class="cartao">${ev.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data e hora</th><th>Alerta</th><th>Frota</th><th>Motorista</th><th>Detalhe</th><th>Validado por</th><th>Tratativa da torre</th><th>Evidência</th></tr></thead><tbody>
+      ${ev.map((e, k) => { const t = trat(e.id), as = anx.filter(a => a.entidade_id === e.id);
+        return `<tr${t ? '' : ' class="jc-pend"'}><td class="nowrap">${dataHoraBR(e.inicio)}</td><td><b>${esc(TORRE_SEG_TIPO[e.tipo] || e.tipo)}</b></td><td>${esc(e.eq?.codigo_frota || e.placa || '')}</td><td>${esc(e.motorista || '')}</td>
+          <td>${e.valor ? esc(e.valor) + (e.tipo === 'velocidade' ? ' km/h' : '') : ''}${e.limite ? ` <span class="muted">limite ${esc(e.limite)}</span>` : ''}${e.local ? `<div class="muted">${esc(e.local)}</div>` : ''}</td><td>${esc(e.acao_por || '')}</td>
+          <td style="min-width:220px">${t ? `<b>${esc(t.acao)}</b><div class="muted">${esc(t.tratativa)}</div><div class="muted" style="font-size:11px">registrada em ${dataHoraBR(t.alterado_em || t.criado_em)}</div>${ed ? `<button type="button" class="btn peq" data-st="${k}">Corrigir</button>` : ''}`
+            : ed ? `<button type="button" class="btn peq prim mo-pisca" data-st="${k}">Registrar tratativa</button>` : '<span class="tag vermelho">Sem tratativa</span>'}</td>
+          <td>${as.map(a => `<span class="anexo" data-arquivo="${esc(a.caminho_arquivo)}">📎 ${esc(a.nome_original || 'arquivo')}</span>`).join(' ') || '<span class="muted">—</span>'}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<div class="vazio">Nenhum alerta validado pelo Creare no período.</div>'}</div>`;
+  if (!document.getElementById('jc-css') && !document.getElementById('jc-css-st')) document.head.insertAdjacentHTML('beforeend', '<style id="jc-css-st">@keyframes jcPisca{0%,100%{background:#FDE7E7}50%{background:#fff}} tr.jc-pend>td{animation:jcPisca 1s steps(1) infinite}</style>');
+  $('#st-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/operacao/seguranca/tratativas?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
+  $$('[data-st]', tela).forEach(b => b.onclick = async () => { const e = ev[+b.dataset.st]; if (await torreSegTratar(e, trat(e.id))) navegar(); });
+  if (pend.length && typeof moBip === 'function') moBip();
+});
+// no painel de Segurança: faixa piscando com os alertas validados sem tratativa e o caminho para registrar
+if (ROTAS['/operacao/seguranca']) {
+  const baseSeg = ROTAS['/operacao/seguranca'];
+  rota('/operacao/seguranca', async tela => { await baseSeg(tela);
+    const p = (await torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())); const n = p.ev.filter(e => !p.tr.some(t => t.evento_id === e.id)).length;
+    const alvo = tela.querySelector('.pl-hub') || tela.querySelector('form');
+    alvo?.insertAdjacentHTML('afterend', `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;${n ? 'animation:moPisca 1s steps(1) infinite' : 'background:#E8F5EE;color:#0B5D3B'}">
+      ${n ? `⚠ ${n} alerta(s) validado(s) pelo Creare sem tratativa da torre` : 'Alertas validados pelo Creare: todos com tratativa da torre'}<a class="btn peq" href="#/operacao/seguranca/tratativas" style="margin-left:auto">Tratativas da torre</a></div>`); });
+}
 
 // ---------- exportação bloqueada enquanto houver justificativa pendente ----------
 const TORRE_EXP = '[data-hubexp],[data-exp],[data-vexp],[data-gexp],[data-sexp],[data-jexp],[data-cexp],#pl-xls,#sg-xls,#cs-xls';
@@ -74,12 +130,10 @@ document.addEventListener('click', async e => {
   e.preventDefault(); e.stopImmediatePropagation();
   let p; try { p = await torrePendencias(); } catch (err) { return falha(err); }
   if (!p.total) { _torreLibera = true; try { if (b.matches('[data-hubexp]')) plHubExportar(); else b.click(); } finally { _torreLibera = false; } return; }
-  const cav = p.par.filter(x => x.grupo === 'cavalo'), car = p.par.filter(x => x.grupo !== 'cavalo');
   const li = (n, txt, href, itens) => n ? `<li><a href="${href}" data-fechar><b>${n}</b> ${txt}</a>${itens ? `<div class="muted">${itens}</div>` : ''}</li>` : '';
   modal(`<div><h2>Exportação bloqueada</h2><p>Os painéis só podem ser exportados depois que a torre justificar tudo o que está pendente:</p><ul style="line-height:1.6">
-    ${li(p.saP.length, 'parada(s) sem apontamento sem justificativa', '#/operacao/painel', p.saP.slice(0, 8).map(x => `${esc(x.codigo || x.placa)} · ${esc(x.motorista || '')}`).join(' · '))}
-    ${li(cav.length, 'cavalo(s) parado(s) sem motivo', '#/operacao/painel/cavalos', cav.map(x => esc(x.codigo)).join(', '))}
-    ${li(car.length, 'carreta(s) parada(s) sem motivo', '#/operacao/painel/carretas', car.map(x => esc(x.codigo)).join(', '))}
-    ${li(p.jor.length, 'jornada(s) acima de 12h sem justificativa e ação', `#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1`, p.jor.map(j => `${esc(j.nome)} (${jcH(j.trab)})`).join(' · '))}</ul>
+    ${li(p.saP.length, 'tempo(s) sem apontamento sem justificativa', '#/operacao/painel', p.saP.slice(0, 8).map(x => `${esc(x.codigo || x.placa)} · ${esc(x.motorista || '')}`).join(' · '))}
+    ${li(p.jor.length, 'jornada(s) acima de 12h sem justificativa e ação', `#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1`, p.jor.map(j => `${esc(j.nome)} (${jcH(j.trab)})`).join(' · '))}
+    ${li(p.seg.length, 'alerta(s) de segurança validado(s) pelo Creare sem tratativa', '#/operacao/seguranca/tratativas', p.seg.slice(0, 8).map(x => `${esc(TORRE_SEG_TIPO[x.tipo] || x.tipo)} · ${esc(x.eq?.codigo_frota || x.placa || '')} · ${esc(x.motorista || '')}`).join(' · '))}</ul>
     <div class="rodape"><button type="button" class="btn prim" data-fechar>Entendi</button></div></div>`);
 }, true);
