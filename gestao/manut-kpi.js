@@ -134,7 +134,7 @@ async function mkPdf(K, P, cl, tend) {
   T('Indicadores da manutenção', 17); y += 6;
   T(`Período: ${dataBR(P.ini)} a ${dataBR(P.fim)} · ${R.equipamentos || 0} equipamento(s) · gerado em ${dataHoraBR(new Date().toISOString())}`, 9, C.cinza, 'normal'); y += 8;
   const cards = [['Disponibilidade mecânica', mkP(R.dm)], ['MTTR', mkH(R.mttr)], ['MTBF', mkH(R.mtbf)], ['Preventiva na meta', pm.com_meta ? mkP(pm.na_meta / pm.com_meta * 100) : '—'],
-    ['Corretivas', mkN(R.corretivas_abertas)], ['Preventivas', mkN(R.preventivas_encerradas)], ['Corretiva até 30 dias após prev.', mkN(ap.ate_30_dias)], ['OS em aberto', `${mkN(ct.abertas)} (${mkN(ct.atrasadas)} atrasadas)`]];
+    ['Corretivas', mkN(R.corretivas_abertas)], ['Preventivas', mkN(R.preventivas_encerradas)], ['Corretiva pós-preventiva', mkN(ap.ate_30_dias)], ['OS em aberto', `${mkN(ct.abertas)} (${mkN(ct.atrasadas)} atrasadas)`]];
   const cw = (W - 9) / 4; cards.forEach(([r, v], i) => { const cx = ML + (i % 4) * (cw + 3), cy = y + Math.floor(i / 4) * 21;
     doc.setFillColor(...C.fundo); doc.setDrawColor(...C.borda); doc.roundedRect(cx, cy, cw, 18, 2, 2, 'FD'); doc.setFillColor(...C.verde); doc.rect(cx, cy, cw, 1.2, 'F');
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...C.cinza); doc.text(r.toUpperCase(), cx + 3, cy + 6);
