@@ -64,10 +64,9 @@ async function torreChecar() {
     document.head.insertAdjacentHTML('beforeend', `<style>#torre-alerta{position:fixed;left:0;right:0;bottom:0;z-index:90;padding:10px 16px;font-weight:700;animation:moPisca 1s steps(1) infinite;box-shadow:0 -4px 14px rgba(0,0,0,.25);display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}
       #torre-alerta a{color:inherit;text-decoration:underline}#torre-alerta button{margin-left:auto;background:rgba(0,0,0,.18);color:inherit;border:1px solid currentColor;border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer}</style>`); }
   const { saP, jor, seg } = _torreP;
-  el.innerHTML = `<span>⚠ Torre: justificativas pendentes —</span>
-    ${saP.length ? `<a href="#/operacao/painel">${saP.length} tempo(s) sem apontamento sem justificativa (Status da frota)</a>` : ''}
-    ${jor.length ? `<a href="#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1">${jor.length} jornada(s) acima de 12h sem justificativa (Controle de jornada)</a>` : ''}
-    ${seg.length ? `<a href="#/operacao/seguranca/tratativas">${seg.length} alerta(s) de segurança validado(s) pelo Creare sem tratativa (Segurança)</a>` : ''}
+  el.innerHTML = `<span>⚠ Torre: ${_torreP.total} justificativa(s) pendente(s) —</span>
+    <span>${[saP.length && `${saP.length} tempo(s) sem apontamento`, jor.length && `${jor.length} jornada(s) acima de 12h`, seg.length && `${seg.length} alerta(s) de segurança validado(s) pelo Creare`].filter(Boolean).join(' · ')}</span>
+    <a href="#/operacao/pendencias" style="background:rgba(0,0,0,.18);border:1px solid currentColor;border-radius:8px;padding:4px 10px;text-decoration:none">Ver e justificar</a>
     <span style="font-weight:600">Os painéis só podem ser exportados depois das justificativas.</span>
     <button type="button" id="torre-mudo">${Date.now() < _torreMudo ? 'Som pausado' : 'Pausar som 10 min'}</button>`;
   $('#torre-mudo').onclick = () => { _torreMudo = Date.now() + 10 * 6e4; $('#torre-mudo').textContent = 'Som pausado'; };
@@ -122,7 +121,7 @@ if (ROTAS['/operacao/seguranca']) {
     const alvo = tela.querySelector('.pl-hub') || tela.querySelector('form');
     // só aparece quando há pendência de 28/11 em diante; sem pendência, fica só o atalho para o histórico
     alvo?.insertAdjacentHTML('afterend', n ? `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;animation:moPisca 1s steps(1) infinite">
-      ⚠ ${n} alerta(s) de segurança validado(s) pelo Creare sem tratativa da torre<a class="btn peq" href="#/operacao/seguranca/tratativas" style="margin-left:auto">Registrar tratativa</a></div>`
+      ⚠ ${n} alerta(s) de segurança validado(s) pelo Creare sem tratativa da torre<a class="btn peq" href="#/operacao/pendencias" style="margin-left:auto">Registrar tratativa</a></div>`
       : `<div style="margin:-4px 0 10px;text-align:right"><a href="#/operacao/seguranca/tratativas" style="font-size:13px">Histórico de tratativas da torre</a></div>`); });
 }
 
@@ -135,9 +134,56 @@ document.addEventListener('click', async e => {
   let p; try { p = await torrePendencias(); } catch (err) { return falha(err); }
   if (!p.total) { _torreLibera = true; try { if (b.matches('[data-hubexp]')) plHubExportar(); else b.click(); } finally { _torreLibera = false; } return; }
   const li = (n, txt, href, itens) => n ? `<li><a href="${href}" data-fechar><b>${n}</b> ${txt}</a>${itens ? `<div class="muted">${itens}</div>` : ''}</li>` : '';
-  modal(`<div><h2>Exportação bloqueada</h2><p>Os painéis só podem ser exportados depois que a torre justificar tudo o que está pendente:</p><ul style="line-height:1.6">
+  modal(`<div><h2>Exportação bloqueada</h2><p>Os painéis só podem ser exportados depois que a torre justificar tudo o que está pendente. <a href="#/operacao/pendencias" data-fechar><b>Ver e justificar</b></a></p><ul style="line-height:1.6">
     ${li(p.saP.length, 'tempo(s) sem apontamento sem justificativa', '#/operacao/painel', p.saP.slice(0, 8).map(x => `${esc(x.codigo || x.placa)} · ${esc(x.motorista || '')}`).join(' · '))}
     ${li(p.jor.length, 'jornada(s) acima de 12h sem justificativa e ação', `#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1`, p.jor.map(j => `${esc(j.nome)} (${jcH(j.trab)})`).join(' · '))}
     ${li(p.seg.length, 'alerta(s) de segurança validado(s) pelo Creare sem tratativa', '#/operacao/seguranca/tratativas', p.seg.slice(0, 8).map(x => `${esc(TORRE_SEG_TIPO[x.tipo] || x.tipo)} · ${esc(x.eq?.codigo_frota || x.placa || '')} · ${esc(x.motorista || '')}`).join(' · '))}</ul>
     <div class="rodape"><button type="button" class="btn prim" data-fechar>Entendi</button></div></div>`);
 }, true);
+
+// ---------- Pendências da torre: a relação do que falta justificar (o alerta leva para cá e some quando não há nada) ----------
+async function torreSaJustificar(x) {
+  const j = x.justificativa || {};
+  const r = await modal(`<form><h2>Sem apontamento · ${esc(x.codigo)}</h2><p class="muted">${esc(x.motorista || 'Motorista não identificado')} · desde ${dataHoraBR(x.inicio)} · ${plH(x.horas)}${x.em_aberto ? ' (ainda em aberto)' : ''}</p><div class="form">
+      <label class="campo largo">De quem é a responsabilidade? *<select name="responsabilidade" required><option value="">Escolha…</option>${Object.entries(PL_RESP).map(([k, t]) => `<option value="${k}" ${j.responsabilidade === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="campo">Houve contato com o motorista? *<select name="contato" required><option value="">Escolha…</option><option value="sim" ${j.contato_motorista ? 'selected' : ''}>Sim</option><option value="nao" ${j.id && !j.contato_motorista ? 'selected' : ''}>Não</option></select></label>
+      <label class="campo">O caminhão estava em manutenção nesse período? *<select name="em_manutencao" required><option value="">Escolha…</option><option value="sim" ${j.em_manutencao ? 'selected' : ''}>Sim · conta como manutenção na DM</option><option value="nao" ${j.id && !j.em_manutencao ? 'selected' : ''}>Não</option></select></label>
+      <label class="campo">Quando foi o contato<input type="datetime-local" name="contato_em" value="${dtLocal(j.contato_em)}"></label>
+      <label class="campo">Nº do chamado no Creare<input name="chamado_creare" value="${esc(j.chamado_creare || '')}" placeholder="Obrigatório se o problema for do Creare (ou envie o print)"></label>
+      <label class="campo">Print do chamado / evidência<input type="file" name="arquivos" multiple accept="image/*,application/pdf"></label>
+      <label class="campo largo">Explicação *<textarea name="explicacao" rows="3" required placeholder="O que aconteceu e o que foi feito">${esc(j.explicacao || '')}</textarea></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar justificativa</button></div></form>`, {
+      validar: d => d.responsabilidade === 'creare' && !d.chamado_creare && !(d.arquivos || []).length && !j.chamado_creare ? 'Problema no Creare: informe o nº do chamado aberto ou envie o print.' : d.explicacao.length < 10 ? 'Escreva a explicação (mínimo 10 letras).' : null });
+  if (!r) return false;
+  const dados = { equipamento_id: x.equipamento_id, inicio: x.inicio, motorista: x.motorista || null, responsabilidade: r.responsabilidade, contato_motorista: r.contato === 'sim',
+    contato_em: r.contato_em ? new Date(r.contato_em).toISOString() : null, chamado_creare: r.chamado_creare || null, explicacao: r.explicacao, em_manutencao: r.em_manutencao === 'sim' };
+  try { let id = j.id; if (id) await api.alterar('apontamento_justificativas', `id=eq.${id}`, dados); else [{ id }] = await api.inserir('apontamento_justificativas', dados);
+    if (r.arquivos?.length) await anexar('apont_justif', id, r.arquivos, 'Chamado / evidência'); aviso('Justificativa salva.'); return true; } catch (err) { falha(err); return false; }
+}
+rota('/operacao/pendencias', async tela => {
+  const ed = tem('administrador', 'operacao');
+  let p; try { p = await torrePendencias(); } catch (err) { falha(err); return; }
+  const btn = (k, i) => ed ? `<button type="button" class="btn peq prim" data-pd="${k}:${i}">Justificar</button>` : '<span class="tag vermelho">Pendente</span>';
+  const sec = (tit, onde, cab, linhas) => `<div class="cartao"><h2>${tit}</h2><p class="muted" style="margin-top:-4px">${onde}</p><div class="tabela-wrap"><table class="tabela compacta"><thead><tr>${cab.map(c => `<th>${c}</th>`).join('')}<th></th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+  tela.innerHTML = `<div class="topo"><div><h1>Pendências da torre</h1><p class="sub">O que falta justificar, de 28/11/2026 em diante. Enquanto houver item aqui, o sistema pisca, apita e não exporta os painéis. Sem itens, o alerta some.</p></div></div>
+    ${!p.total ? '<div class="cartao" style="border-left:4px solid #2BB673"><b>Nada pendente.</b> <span class="muted">Todas as justificativas da torre estão em dia.</span></div>' : ''}
+    ${p.saP.length ? sec(`Tempo sem apontamento (${p.saP.length})`, 'Hoje, a partir de 15 minutos sem apontamento do motorista no Creare.', ['Frota', 'Motorista', 'Início', 'Duração', 'Situação'],
+      p.saP.map((x, i) => `<tr><td><b>${esc(x.codigo || x.placa)}</b></td><td>${esc(x.motorista || 'Não identificado')}</td><td class="nowrap">${dataHoraBR(x.inicio)}</td><td>${plH(x.horas)}</td><td>${x.em_aberto ? '<span class="tag vermelho">em aberto</span>' : '<span class="tag amarelo">encerrado sem justificativa</span>'}</td><td>${btn('sa', i)}</td></tr>`).join('')) : ''}
+    ${p.jor.length ? sec(`Jornada acima de 12h (${p.jor.length})`, 'Jornadas iniciadas de 28/11 em diante, pelos apontamentos do Creare.', ['Motorista', 'Frota', 'Início', 'Fim', 'Jornada'],
+      p.jor.map((j, i) => `<tr><td><b>${esc(j.nome)}</b></td><td>${esc(j.frotas.join(', '))}</td><td class="nowrap">${jcHora(j.ini)}</td><td class="nowrap">${j.aberta ? 'em andamento' : jcHora(j.fim)}</td><td><b>${jcH(j.trab)}</b></td><td>${btn('jor', i)}</td></tr>`).join('')) : ''}
+    ${p.seg.length ? sec(`Alerta de segurança validado pelo Creare (${p.seg.length})`, 'Exige a ação tomada e a evidência em anexo.', ['Data e hora', 'Alerta', 'Frota', 'Motorista', 'Detalhe'],
+      p.seg.map((e, i) => `<tr><td class="nowrap">${dataHoraBR(e.inicio)}</td><td><b>${esc(TORRE_SEG_TIPO[e.tipo] || e.tipo)}</b></td><td>${esc(e.eq?.codigo_frota || e.placa || '')}</td><td>${esc(e.motorista || '')}</td><td>${e.valor ? esc(e.valor) + (e.tipo === 'velocidade' ? ' km/h' : '') : ''}${e.limite ? ` <span class="muted">limite ${esc(e.limite)}</span>` : ''}</td><td>${btn('seg', i)}</td></tr>`).join('')) : ''}`;
+  $$('[data-pd]', tela).forEach(b => b.onclick = async () => { const [k, i] = b.dataset.pd.split(':');
+    const ok = k === 'sa' ? await torreSaJustificar(p.saP[+i]) : k === 'jor' ? await jcJustificar(p.jor[+i], null) : await torreSegTratar(p.seg[+i], null);
+    if (ok) { await torreChecar(); navegar(); } });
+});
+
+// ---------- menu: um só "Painéis" (o antigo "Painel do CCO" sai do menu) e ele fica marcado em qualquer painel da torre ----------
+{ const i = MENU.findIndex(m => m[1] === '#/operacao' && /CCO/.test(m[0])); if (i >= 0) MENU.splice(i, 1); }
+const torrePainel = () => { const h = (location.hash || '').split('?')[0];
+  return typeof PL_HUB !== 'undefined' && (PL_HUB.some(x => x[2].split('?')[0] === h) || /^#\/operacao\/(painel|seguranca|pendencias)/.test(h)); };
+if (typeof desenharCasca === 'function') { const _dc = desenharCasca;
+  desenharCasca = async (...a) => { const r = await _dc(...a);
+    if (torrePainel()) { const alvo = document.querySelector('nav.lateral a[href="#/operacao/painel"]');
+      if (alvo) { document.querySelectorAll('nav.lateral a.ativo').forEach(x => x.classList.remove('ativo')); alvo.classList.add('ativo'); } }
+    return r; }; }
