@@ -65,9 +65,9 @@ async function torreChecar() {
       #torre-alerta a{color:inherit;text-decoration:underline}#torre-alerta button{margin-left:auto;background:rgba(0,0,0,.18);color:inherit;border:1px solid currentColor;border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer}</style>`); }
   const { saP, jor, seg } = _torreP;
   el.innerHTML = `<span>⚠ Torre: justificativas pendentes —</span>
-    ${saP.length ? `<a href="#/operacao/painel">${saP.length} tempo(s) sem apontamento</a>` : ''}
-    ${jor.length ? `<a href="#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1">${jor.length} jornada(s) acima de 12h</a>` : ''}
-    ${seg.length ? `<a href="#/operacao/seguranca/tratativas">${seg.length} alerta(s) de segurança validado(s) pelo Creare</a>` : ''}
+    ${saP.length ? `<a href="#/operacao/painel">${saP.length} tempo(s) sem apontamento sem justificativa (Status da frota)</a>` : ''}
+    ${jor.length ? `<a href="#/operacao/jornadas/creare?de=${somaDias(hojeISO(), -2)}&ate=${hojeISO()}&alertas=1">${jor.length} jornada(s) acima de 12h sem justificativa (Controle de jornada)</a>` : ''}
+    ${seg.length ? `<a href="#/operacao/seguranca/tratativas">${seg.length} alerta(s) de segurança validado(s) pelo Creare sem tratativa (Segurança)</a>` : ''}
     <span style="font-weight:600">Os painéis só podem ser exportados depois das justificativas.</span>
     <button type="button" id="torre-mudo">${Date.now() < _torreMudo ? 'Som pausado' : 'Pausar som 10 min'}</button>`;
   $('#torre-mudo').onclick = () => { _torreMudo = Date.now() + 10 * 6e4; $('#torre-mudo').textContent = 'Som pausado'; };
@@ -120,8 +120,10 @@ if (ROTAS['/operacao/seguranca']) {
   rota('/operacao/seguranca', async tela => { await baseSeg(tela);
     const p = (await torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())); const n = p.ev.filter(e => !p.tr.some(t => t.evento_id === e.id)).length;
     const alvo = tela.querySelector('.pl-hub') || tela.querySelector('form');
-    alvo?.insertAdjacentHTML('afterend', `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;${n ? 'animation:moPisca 1s steps(1) infinite' : 'background:#E8F5EE;color:#0B5D3B'}">
-      ${n ? `⚠ ${n} alerta(s) validado(s) pelo Creare sem tratativa da torre` : 'Alertas validados pelo Creare: todos com tratativa da torre'}<a class="btn peq" href="#/operacao/seguranca/tratativas" style="margin-left:auto">Tratativas da torre</a></div>`); });
+    // só aparece quando há pendência de 28/11 em diante; sem pendência, fica só o atalho para o histórico
+    alvo?.insertAdjacentHTML('afterend', n ? `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;animation:moPisca 1s steps(1) infinite">
+      ⚠ ${n} alerta(s) de segurança validado(s) pelo Creare sem tratativa da torre<a class="btn peq" href="#/operacao/seguranca/tratativas" style="margin-left:auto">Registrar tratativa</a></div>`
+      : `<div style="margin:-4px 0 10px;text-align:right"><a href="#/operacao/seguranca/tratativas" style="font-size:13px">Histórico de tratativas da torre</a></div>`); });
 }
 
 // ---------- exportação bloqueada enquanto houver justificativa pendente ----------
