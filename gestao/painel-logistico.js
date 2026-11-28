@@ -755,7 +755,7 @@ rota('/operacao/gestao', async tela => {
     <div id="go-exp"><div class="pl-painel">
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>GESTÃO <b>OPERACIONAL</b></h1><p>APONTAMENTOS DOS MOTORISTAS · CREARE</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
       <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-        ${card('#4DD0E1', 'Viagens (descargas)', op.descargas || 0, `${op.viagens_sistema ?? 0} lançadas no sistema${(op.viagens_sistema ?? 0) !== (op.descargas || 0) ? ' · <b style="color:#F2994A">conferir</b>' : ' · confere'} · ${op.carregamentos || 0} carregamentos`)}
+        ${card('#4DD0E1', 'Viagens', op.viagens_sistema ?? 0, `lançadas pela torre · ${op.descargas || 0} descarga(s) e ${op.carregamentos || 0} carregamento(s) apontados no Creare${(op.viagens_sistema ?? 0) > (op.descargas || 0) ? ` · ${(op.viagens_sistema ?? 0) - (op.descargas || 0)} sem apontamento (frota sem telemetria)` : ''}`)}
         ${card('#2BB673', 'Ciclo médio', goH((g.ciclos || {}).medio_h), `${(g.ciclos || {}).qtd || 0} ciclos completos (carga → próxima carga)`)}
         ${card('#E2B93B', 'Tempo em filas', goH(fila), 'carregamento + balança + descarga')}
         ${card('#F2994A', 'Aguardando documento', goH(pc.aguardando_documento), tot ? Math.round((+pc.aguardando_documento || 0) * 100 / tot) + '% do tempo apontado' : '')}
