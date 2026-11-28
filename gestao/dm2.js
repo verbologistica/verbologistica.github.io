@@ -51,15 +51,15 @@ const VGP = {
   },
   // colunas: [{rot, v}] com eixo à esquerda e meta opcional
   colunas(doc, { x, y, w, h, serie, fmt, min = 0, max = null, meta = null, abaixo = null, cada = 1 }) {
-    const vs = serie.map(s => +s.v).filter(v => !isNaN(v)), mx = max ?? (Math.max(...vs, meta || 0) * 1.1 || 1), AX = 11, bx = x + AX, bw = w - AX, n = serie.length || 1;
+    const vs = serie.map(s => +s.v).filter(v => !isNaN(v)), mx = max ?? (Math.max(...vs, meta || 0) * 1.1 || 1), AX = 11, bx = x + AX, bw = w - AX - (meta != null ? 17 : 0), n = serie.length || 1;
     const py = v => y + h - Math.max(0, Math.min(1, ((+v || 0) - min) / (mx - min))) * h, cw = bw / n, g = Math.min(1.6, cw * 0.25);
     doc.setLineWidth(0.15); [min, (min + mx) / 2, mx].forEach(v => { doc.setDrawColor(...VGP.C.borda); doc.line(bx, py(v), bx + bw, py(v)); VGP.txt(doc, fmt(v), bx - 1.5, py(v) + 1.2, { sz: 6.5, cor: VGP.C.cinza, al: 'right' }); });
     serie.forEach((s, i) => { if (s.v == null || isNaN(+s.v)) return; const ab = abaixo != null && +s.v < abaixo; doc.setFillColor(...(ab ? VGP.C.alerta : VGP.C.verde));
       const top = py(s.v); doc.rect(bx + i * cw + g / 2, top, cw - g, Math.max(0.4, y + h - top), 'F');
       if (i % cada === 0) VGP.txt(doc, s.rot, bx + i * cw + cw / 2, y + h + 3.6, { sz: 6.3, cor: VGP.C.cinza, al: 'center' }); });
     if (meta != null) { doc.setDrawColor(...VGP.C.texto); doc.setLineWidth(0.25); doc.setLineDashPattern([1, 0.8], 0); doc.line(bx, py(meta), bx + bw, py(meta)); doc.setLineDashPattern([], 0);
-      VGP.txt(doc, 'meta ' + fmt(meta), bx + bw, py(meta) - 1.2, { sz: 6.5, b: true, al: 'right' }); }
-    return y + h + 7;
+      VGP.txt(doc, 'meta ' + fmt(meta), bx + bw + 1.5, py(meta) + 1.2, { sz: 6.5, b: true }); }
+    return y + h + 10;
   },
   // linha simples com pontos e o último valor rotulado
   linha(doc, { x, y, w, h, serie, fmt, min = null, max = null }) {
@@ -145,7 +145,7 @@ async function d2Pdf(dia) {
   y = VGP.cards(doc, ML, y, W, [
     { r: 'DM do dia', v: d2P(Td.dm), s: Td.dm < D2_META ? 'abaixo da meta' : 'dentro da meta', alerta: Td.dm < D2_META },
     { r: 'DM acumulada no mês', v: d2P(Tm.dm), s: Tm.dm < D2_META ? 'abaixo da meta' : 'dentro da meta', alerta: Tm.dm < D2_META },
-    { r: 'Frotas abaixo da meta no dia', v: `${abD.length} de ${frD.length}`, s: abD.length ? abD.slice(0, 4).map(f => f.frota).join(', ') : 'nenhuma', alerta: abD.length > 0 },
+    { r: 'Abaixo da meta no dia', v: `${abD.length} de ${frD.length}`, s: abD.length ? abD.slice(0, 4).map(f => f.frota).join(', ') : 'nenhuma', alerta: abD.length > 0 },
     { r: 'Horas paradas no dia', v: d2H(Td.hp), s: `${(Dd.os || []).length} OS com equipamento parado` }]);
   const cl = Object.fromEntries((Dd.por_classe || []).map(c => [c.classe, c])), clm = Object.fromEntries((Dm.por_classe || []).map(c => [c.classe, c]));
   VGP.txt(doc, `Cavalos: ${d2P(cl.cavalo?.dm)} no dia · ${d2P(clm.cavalo?.dm)} no mês     Composições: ${d2P(cl.reboque?.dm)} no dia · ${d2P(clm.reboque?.dm)} no mês`, ML, y, { sz: 8 }); y += 7;
@@ -165,8 +165,8 @@ async function d2Pdf(dia) {
   if (div.length) { sec('Creare × manutenção: conferir', 'acumulado do mês');
     tab(['Frota', 'Placas', 'Manutenção apontada no Creare sem OS', 'Km rodados com OS aberta'], div.map(f => [f.frota, f.placas || '', d2H(f.h_sem_os), Number(f.km_com_os).toLocaleString('pt-BR') + ' km']), { columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' } } }); }
   if ((Dm.componentes || []).length) { sec('O que mais parou no mês (componentes)'); precisa(Dm.componentes.length * 6.4 + 8); y = VGP.barrasH(doc, { x: ML, y: y + 3, w: W * 0.7, itens: Dm.componentes.map(c => ({ rot: c.componente, v: c.n })), fmt: v => v + 'x', rotW: 52 }); }
-  precisa(18); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...C.cinza);
-  doc.text(doc.splitTextToSize('DM = 1 − horas com o equipamento parado em OS de manutenção ÷ horas em que o equipamento esteve na frota. A frota é a da data (respeita a troca de placas entre frotas). OS sobrepostas do mesmo equipamento contam uma vez; OS em aberto contam até a hora do relatório. O Creare não entra no cálculo: aparece só para conferência.', W), ML, y);
+  precisa(12); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...C.cinza);
+  doc.text(doc.splitTextToSize('DM = 1 - (horas com o equipamento parado em OS de manutenção / horas em que o equipamento esteve na frota). A frota é a da data (respeita a troca de placas entre frotas). OS sobrepostas do mesmo equipamento contam uma vez; OS em aberto contam até a hora do relatório. O Creare não entra no cálculo: aparece só para conferência.', W), ML, y);
   paginarTimbrado(doc, false);
   doc.save(`DM D-1 ${dataBR(dia).replace(/\//g, '-')}.pdf`);
 }

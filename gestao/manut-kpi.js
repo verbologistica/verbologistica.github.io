@@ -134,7 +134,7 @@ async function mkPdf(K, P, cl, tend) {
   T('Indicadores da manutenção', 17); y += 6;
   T(`Período: ${dataBR(P.ini)} a ${dataBR(P.fim)} · ${R.equipamentos || 0} equipamento(s) · gerado em ${dataHoraBR(new Date().toISOString())}`, 9, C.cinza, 'normal'); y += 8;
   const cards = [['Disponibilidade mecânica', mkP(R.dm)], ['MTTR', mkH(R.mttr)], ['MTBF', mkH(R.mtbf)], ['Preventiva na meta', pm.com_meta ? mkP(pm.na_meta / pm.com_meta * 100) : '—'],
-    ['Corretivas', mkN(R.corretivas_abertas)], ['Preventivas', mkN(R.preventivas_encerradas)], ['Corretiva ≤ 30 dias após prev.', mkN(ap.ate_30_dias)], ['OS em aberto', `${mkN(ct.abertas)} (${mkN(ct.atrasadas)} atrasadas)`]];
+    ['Corretivas', mkN(R.corretivas_abertas)], ['Preventivas', mkN(R.preventivas_encerradas)], ['Corretiva até 30 dias após prev.', mkN(ap.ate_30_dias)], ['OS em aberto', `${mkN(ct.abertas)} (${mkN(ct.atrasadas)} atrasadas)`]];
   const cw = (W - 9) / 4; cards.forEach(([r, v], i) => { const cx = ML + (i % 4) * (cw + 3), cy = y + Math.floor(i / 4) * 21;
     doc.setFillColor(...C.fundo); doc.setDrawColor(...C.borda); doc.roundedRect(cx, cy, cw, 18, 2, 2, 'FD'); doc.setFillColor(...C.verde); doc.rect(cx, cy, cw, 1.2, 'F');
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...C.cinza); doc.text(r.toUpperCase(), cx + 3, cy + 6);
@@ -157,7 +157,7 @@ async function mkPdf(K, P, cl, tend) {
   if ((K.frotas || []).length) { sec('Indicadores por frota'); tab(['Frota', 'DM', 'Horas paradas', 'OS', 'Corretivas', 'MTTR'], K.frotas.map(x => [x.frota || '—', mkP(x.dm), mkH(x.horas), mkN(x.os), mkN(x.corretivas), mkH(x.mttr)])); }
   if ((ap.casos || []).length) { sec('Corretivas até 30 dias após uma preventiva'); tab(['Frota', 'Corretiva', 'Preventiva anterior', 'Dias depois'], ap.casos.map(x => [x.frota || '', x.os || '', x.prev || '', mkN(x.dias, 1)])); }
   precisa(30); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...C.cinza);
-  doc.text(doc.splitTextToSize('DM = 1 − horas paradas ÷ (horas do período × equipamentos ativos). MTTR = tempo médio da abertura à liberação nas corretivas encerradas. MTBF = horas disponíveis ÷ corretivas abertas no período. Preventiva na meta = tempo da OS ≤ meta do plano.', W), ML, y);
+  doc.text(doc.splitTextToSize('DM = 1 - horas paradas / (horas do período x equipamentos ativos). MTTR = tempo médio da abertura à liberação nas corretivas encerradas. MTBF = horas disponíveis / corretivas abertas no período. Preventiva na meta = tempo da OS até a meta do plano.', W), ML, y);
   paginarTimbrado(doc, false);
   doc.save(`Indicadores da manutenção ${P.ini} a ${P.fim}.pdf`);
 }
