@@ -7,7 +7,7 @@ const CU_GR = [['prod', 'Produtiva', '#0B8457', '#fff'], ['par', 'Parada sem pro
 const cuP = (v, t) => t ? Math.round(v / t * 1000) / 10 : 0;
 const cuPF = v => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
 const cuH = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' h';
-const cuRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const cuRGB = h => { if (h.length === 4) h = '#' + [...h.slice(1)].map(c => c + c).join(''); return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); };
 
 (() => { if (document.getElementById('cu-css')) return; const s = document.createElement('style'); s.id = 'cu-css'; s.textContent = `
 .cu-leg { display:flex; flex-wrap:wrap; gap:14px; margin:4px 0 12px; font-size:13px } .cu-leg span { display:inline-flex; align-items:center; gap:6px }
@@ -72,7 +72,7 @@ async function cuPdf(R, ini, fim, paradas) {
   sec('Como as horas foram usadas, por frota');
   // legenda
   let lx = ML; CU_GR.forEach(([, t, c]) => { doc.setFillColor(...cuRGB(c)); doc.roundedRect(lx, y - 2.6, 3, 3, 0.5, 0.5, 'F'); VGP.txt(doc, t, lx + 4, y, { sz: 7.2 }); doc.setFontSize(7.2); lx += 4 + doc.getTextWidth(t) + 6; }); y += 5;
-  const rotW = 26, valW = 16, bx = ML + rotW, bw = W - rotW - valW;
+  const rotW = 36, valW = 16, bx = ML + rotW, bw = W - rotW - valW;
   precisa(R.fr.length * 8 + 4);
   R.fr.forEach(f => { VGP.txt(doc, VGP.corta(doc, f.frota, rotW - 2, 7.5), ML, y + 4, { sz: 7.5, b: true });
     let x = bx; CU_GR.forEach(([k, , c, tc]) => { const p = cuP(f[k], f.H); if (p <= 0) return; const w = bw * p / 100;
