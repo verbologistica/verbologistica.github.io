@@ -17,6 +17,21 @@ const jcH = h => { const m = Math.round((+h || 0) * 60); return `${Math.floor(m 
 const jcHora = ts => new Date(ts).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
 const jcNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
+// ícones dos cartões dos painéis (mesmo traço dos ícones do Painel Logístico) e padrão único do cartão: ícone à esquerda do título, número, descrição embaixo
+const VG_SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const VG_IC = {
+  relogio: VG_SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  ampulheta: VG_SVG('<path d="M6 2h12M6 22h12"/><path d="M7 2c0 6 10 6 10 10S7 16 7 22"/><path d="M17 2c0 6-10 6-10 10s10 4 10 10"/>'),
+  lua: VG_SVG('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
+  volante: VG_SVG('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 14v7M10 12H3M14 12h7"/>'),
+  medidor: VG_SVG('<path d="M3.5 18a9 9 0 1 1 17 0"/><path d="M12 14l4.5-4.5"/><circle cx="12" cy="14" r="1.5"/>'),
+  estrada: VG_SVG('<path d="M5 21L9 3M19 21L15 3"/><path d="M12 5v2M12 11v2M12 17v2"/>'),
+  bomba: VG_SVG('<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12M6 9h6"/><path d="M14 12h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V8l-3-3"/>')
+};
+const vgCardsCss = () => { if (!document.getElementById('vg-cards-css')) document.head.insertAdjacentHTML('beforeend', `<style id="vg-cards-css">
+  .pl-c.vg-card{display:flex;flex-direction:column}.pl-c.vg-card h3{flex-wrap:nowrap!important;align-items:flex-start;min-height:2.6em;margin:0}
+  .pl-c.vg-card h3 svg{flex:none;margin-top:1px}.pl-c.vg-card h3 span{flex:1;min-width:0;line-height:1.3}.pl-c.vg-card .pl-pct{margin-top:auto;padding-top:10px}</style>`); };
+
 // monta as jornadas de cada motorista: uma nova começa depois de "fim de turno", de descanso longo (≥ 4h) ou de 4h sem nenhum apontamento dele
 function jcJornadas(rows) {
   const porMot = {};
@@ -116,7 +131,7 @@ function jcGrafMot(js) {
 
 rota('/operacao/jornadas/creare', async tela => {
   if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
-  document.body.classList.add('pl-largo');
+  document.body.classList.add('pl-largo'); vgCardsCss();
   if (!document.getElementById('jc-css')) document.head.insertAdjacentHTML('beforeend', `<style id="jc-css">
     @keyframes jcPisca{0%,100%{background:#FDE7E7}50%{background:#fff}} tr.jc-pend>td{animation:jcPisca 1s steps(1) infinite}
     .jc-faixa{margin:0 0 12px;padding:10px 14px;border-radius:10px;color:#fff;font-weight:700;letter-spacing:.3px;animation:moPisca 1s steps(1) infinite;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
@@ -133,7 +148,7 @@ rota('/operacao/jornadas/creare', async tela => {
   const ls = todas.filter(j => (!mot || j.nome === mot) && (!soAl || j.al.length));
   const reais = todas.filter(j => !j.curto), conta = tx => reais.filter(j => j.al.some(a => a[1].includes(tx))).length;
   const media = reais.length ? reais.reduce((s, j) => s + j.trab, 0) / reais.length : 0, a10 = reais.filter(j => j.trab > 10).length;
-  const card = (cor, t, n, sub) => `<div class="pl-c" style="--cor:${cor}"><h3>${PL_IC.alerta}${t}</h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
+  const card = (cor, ic, t, n, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${VG_IC[ic] || PL_IC[ic] || ''}<span>${t}</span></h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const barra = j => { const tot = Object.values(j.t).reduce((a, b) => a + b, 0) || 1;
     return `<div style="display:flex;height:8px;border-radius:4px;overflow:hidden;min-width:120px;background:#eef0f1">${Object.entries(j.t).filter(([, v]) => v > 0)
       .map(([k, v]) => `<i title="${JC.NOME[k]}: ${jcH(v)}" style="width:${(v / tot * 100).toFixed(1)}%;background:${JC.COR[k]}"></i>`).join('')}</div>`; };
@@ -152,11 +167,11 @@ rota('/operacao/jornadas/creare', async tela => {
     <div id="jc-exp"><div class="pl-painel">
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>CONTROLE DE <b>JORNADA</b></h1><p>CREARE · APONTAMENTOS DOS MOTORISTAS</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
       <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
-        ${card('#56A8E8', 'Jornadas', reais.length, `${nomes.length} motoristas · média ${jcH(media)}`)}
-        ${card('#EB5757', 'Acima de 12h', a12.length, a12.length ? `${a12.filter(j => jcTrat(j, trats)).length} justificada(s) · ${pend.length} pendente(s)` : 'nenhuma no período')}
-        ${card('#E2B93B', 'Acima de 10h', a10, 'limite de 8h + 2h extras')}
-        ${card('#F2994A', 'Interjornada abaixo de 11h', conta('Interjornada'), 'descanso entre jornadas')}
-        ${card('#C5A3FF', 'Direção sem pausa', conta('direção sem pausa'), 'mais de 5h30 sem 30 min de pausa')}</div>
+        ${card('#56A8E8', 'relogio', 'Jornadas', reais.length, `${nomes.length} motoristas · média ${jcH(media)}`)}
+        ${card('#EB5757', 'alerta', 'Acima de 12h', a12.length, a12.length ? `${a12.filter(j => jcTrat(j, trats)).length} justificada(s) · ${pend.length} pendente(s)` : 'nenhuma no período')}
+        ${card('#E2B93B', 'ampulheta', 'Acima de 10h', a10, 'limite de 8h + 2h extras')}
+        ${card('#F2994A', 'lua', 'Interjornada abaixo de 11h', conta('Interjornada'), 'descanso entre jornadas')}
+        ${card('#C5A3FF', 'volante', 'Direção sem pausa', conta('direção sem pausa'), 'mais de 5h30 sem 30 min de pausa')}</div>
       <div class="pl-grade" style="margin-top:14px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         <div class="pl-c" style="--cor:#DDA936"><h3>${PL_IC.alerta}Jornadas por dia</h3>${jcGrafDias(todas, ini, fim)}</div>
         <div class="pl-c" style="--cor:#56A8E8"><h3>${PL_IC.pessoa}Jornada por motorista</h3>${jcGrafMot(todas)}</div></div>

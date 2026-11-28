@@ -31,7 +31,7 @@ function csLinha(P) {
 
 rota('/operacao/consumo', async tela => {
   if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
-  document.body.classList.add('pl-largo');
+  document.body.classList.add('pl-largo'); if (typeof vgCardsCss === 'function') vgCardsCss();
   const P = estado.params, hoje = hojeISO(), ini = P.get('de') || somaDias(hoje, -29), fim = P.get('ate') || hoje;
   let ls, hist, seg;
   try { [ls, hist, seg] = await Promise.all([
@@ -65,7 +65,7 @@ rota('/operacao/consumo', async tela => {
   if (foraFaixa.length) sug.push(`${foraFaixa.length} abastecimento(s) com km/L fora do normal (abaixo de 1 ou acima de 4): provável hodômetro digitado errado ou abastecimento parcial. Ficaram fora das médias; conferir na lista.`);
   if (semKm) sug.push(`${semKm} abastecimento(s) sem km rodado: sem o hodômetro, não entram na média. Cobrar o km no lançamento.`);
   const ed = tem('administrador', 'operacao');
-  const card = (cor, t, n, sub) => `<div class="pl-c" style="--cor:${cor}"><h3>${PL_IC.caminhao}${t}</h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
+  const card = (cor, ic, t, n, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${(typeof VG_IC !== 'undefined' && VG_IC[ic]) || PL_IC[ic] || ''}<span>${t}</span></h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const nome = `Consumo de diesel ${dataBR(ini).replace(/\//g, '-')} a ${dataBR(fim).replace(/\//g, '-')}`;
   tela.innerHTML = `<div class="pl-wrap">
     <div class="topo"><div><h1>Consumo de diesel</h1><p class="sub">Média km/L por frota e por motorista, dos abastecimentos lançados. Meta do mês: 2,0 km/L (o contrato com o cliente é 1,8).</p></div>
@@ -76,11 +76,11 @@ rota('/operacao/consumo', async tela => {
     <div id="cs-exp"><div class="pl-painel">
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>CONSUMO DE <b>DIESEL</b></h1><p>MÉDIA KM/L · ABASTECIMENTOS LANÇADOS</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
       <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
-        ${card(csCor(G.kml), 'Média geral', G.kml == null ? '—' : csN(G.kml), `km/L · meta do mês 2,0`)}
-        ${card('#56A8E8', 'Km rodados', Math.round(G.km).toLocaleString('pt-BR'), `${validos.length} abastecimento(s) na média · ${csN(G.n ? G.km / G.n : 0, 0)} km por abastecimento`)}
-        ${card('#DDA936', 'Diesel', csN(G.lit, 0) + ' L', `${brl(G.r)} · ${G.km ? brl(G.r / G.km) : '—'} por km`)}
-        ${card(!porFrota.length ? '#9AA5B1' : abFr.length ? '#EB5757' : '#2BB673', 'Frotas abaixo da meta', porFrota.length ? abFr.length : '—', porFrota.length ? `de ${porFrota.length} frota(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}
-        ${card(!porMot.length ? '#9AA5B1' : abMot.length ? '#EB5757' : '#2BB673', 'Motoristas abaixo da meta', porMot.length ? abMot.length : '—', porMot.length ? `de ${porMot.length} motorista(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}</div>
+        ${card(csCor(G.kml), 'medidor', 'Média geral', G.kml == null ? '—' : csN(G.kml), `km/L · meta do mês 2,0`)}
+        ${card('#56A8E8', 'estrada', 'Km rodados', Math.round(G.km).toLocaleString('pt-BR'), `${validos.length} abastecimento(s) na média · ${csN(G.n ? G.km / G.n : 0, 0)} km por abastecimento`)}
+        ${card('#DDA936', 'bomba', 'Diesel', csN(G.lit, 0) + ' L', `${brl(G.r)} · ${G.km ? brl(G.r / G.km) : '—'} por km`)}
+        ${card(!porFrota.length ? '#9AA5B1' : abFr.length ? '#EB5757' : '#2BB673', 'caminhao', 'Frotas abaixo da meta', porFrota.length ? abFr.length : '—', porFrota.length ? `de ${porFrota.length} frota(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}
+        ${card(!porMot.length ? '#9AA5B1' : abMot.length ? '#EB5757' : '#2BB673', 'pessoa', 'Motoristas abaixo da meta', porMot.length ? abMot.length : '—', porMot.length ? `de ${porMot.length} motorista(s) com dados · meta 2,0` : 'sem abastecimentos com km no período')}</div>
       <div class="pl-grade" style="margin-top:14px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         <div class="pl-c" style="--cor:#56A8E8"><h3>${PL_IC.caminhao}km/L por frota</h3>${csBarras(porFrota, x => x.k)}</div>
         <div class="pl-c" style="--cor:#2BB673"><h3>${PL_IC.pessoa}km/L por motorista</h3>${csBarras(porMot, x => x.k)}</div></div>
