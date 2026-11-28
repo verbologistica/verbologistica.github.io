@@ -284,7 +284,7 @@ function campoChk(i,r){const id=i.id,v=r&&r.v!=null?r.v:'';let c='';
       :`<select class="in" name="v_${id}"><option value="">Selecione…</option>${ops.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`}
   else{const f=i.formato,tp={data:'date',hora:'time',data_hora:'datetime-local'}[f]||'text',im=['numero','km','moeda'].includes(f)?'inputmode="decimal"':['cpf','telefone'].includes(f)?'inputmode="numeric"':'';
     c=`<input class="in" name="v_${id}" type="${tp}" ${im} value="${esc(v)}" ${f==='placa'?'style="text-transform:uppercase" maxlength="8"':''}>`}
-  const ft=i.foto_obrigatoria||i.foto_nc;
+  const ft=i.foto_obrigatoria||i.tipo==='conforme';
   return `<div class="lin" data-item="${id}"><b>${esc(i.rotulo)}${i.obrigatorio?' <span style="color:var(--bad)">*</span>':''}</b>${i.ajuda?`<div class="mu">${esc(i.ajuda)}</div>`:''}<div style="margin-top:6px">${c}</div>
     <input class="in" name="obs_${id}" placeholder="Observação${i.tipo==='conforme'?' (obrigatória se não conforme)':''}" value="${esc(r&&r.obs||'')}" style="margin-top:6px;min-height:40px">
     ${ft?`<div style="margin-top:6px"><label class="btn s" style="display:inline-block">📷 Foto${i.foto_obrigatoria?' (obrigatória)':' (se não conforme)'}<input type="file" accept="image/*" capture="environment" name="f_${id}" hidden></label> <span class="mu" data-ft="${id}">${r&&r.foto?'✓ foto anexada':''}</span></div>`:''}</div>`}
@@ -297,8 +297,8 @@ function coletarChk(f,itens,antes){const R={};for(const i of itens){let v='';
 function validarChk(itens,R,conc){for(const i of itens){const r=R[i.id],vz=r.v===''||(Array.isArray(r.v)&&!r.v.length),dg=String(r.v||'').replace(/\D/g,'');
     if(i.tipo==='formatado'&&r.v){if(i.formato==='placa'&&!/^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/i.test(r.v))return `"${i.rotulo}": placa inválida.`;if(i.formato==='cpf'&&dg.length!==11)return `"${i.rotulo}": CPF com 11 dígitos.`;
       if(i.formato==='telefone'&&!(dg.length===10||dg.length===11))return `"${i.rotulo}": telefone com DDD.`;if(['numero','km','moeda'].includes(i.formato)&&numBR(r.v)==null)return `"${i.rotulo}": número inválido.`}
-    if(!conc)continue;if(i.obrigatorio&&vz)return `Responda: "${i.rotulo}".`;if(r.v==='nc'&&!r.obs)return `"${i.rotulo}": descreva a não conformidade.`;
-    if(((r.v==='nc'&&i.foto_nc)||i.foto_obrigatoria)&&!r.foto&&!r._file)return `"${i.rotulo}": falta a foto.`}return null}
+    if(!conc)continue;if(i.obrigatorio&&vz)return `Responda: "${i.rotulo}".`;if(r.v==='nc'&&!r.obs)return `"${i.rotulo}": não conforme, descreva a situação.`;
+    if((r.v==='nc'||i.foto_obrigatoria)&&!r.foto&&!r._file)return `"${i.rotulo}": falta a foto.`}return null}
 async function preencherChk(osId,x){const antes=(x.chk&&x.chk.respostas)||{};let F=null,A=null;let h='',sec=null;
   for(const i of x.itens){if((i.secao||'')!==sec){sec=i.secao||'';if(sec)h+=`<h2 style="margin:14px 0 4px">${esc(sec)}</h2>`}h+=campoChk(i,antes[i.id])}
   const pes=`<option value="">Selecione…</option>${D.pessoas.map(p=>`<option value="${p.id}" ${p.id===((x.chk&&x.chk.preenchido_por)||S.id)?'selected':''}>${esc(p.nome)}${p.matricula?' · '+esc(p.matricula):''}</option>`).join('')}`;
