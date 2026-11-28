@@ -16,7 +16,32 @@ const cuRGB = h => { if (h.length === 4) h = '#' + [...h.slice(1)].map(c => c + 
 .cu-row .f { font-weight:700 } .cu-row .f small { display:block; font-weight:400; color:#6B7378 } .cu-row .v { text-align:right; font-weight:800; font-variant-numeric: tabular-nums }
 .cu-bar { display:flex; height:26px; border-radius:6px; overflow:hidden; gap:2px; background:#fff }
 .cu-bar div { display:flex; align-items:center; justify-content:center; font-size:11.5px; font-weight:700; white-space:nowrap; overflow:hidden; min-width:0 }
+.cu-cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:12px }
+.cu-card { border:1px solid #E3E8EC; border-top:4px solid #0B8457; border-radius:12px; padding:12px 14px; background:#fff }
+.cu-card.ab { border-top-color:#C62828 } .cu-ct { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px }
+.cu-dm { font-size:24px; font-weight:800; text-align:right; line-height:1 } .cu-dm small { display:block; font-size:11px; font-weight:600; color:#6B7378 } .cu-card.ab .cu-dm { color:#C62828 }
+.cu-kv { display:flex; justify-content:space-between; font-size:13px; padding:3px 0; border-bottom:1px dashed #EEF1F3 } .cu-kv span { color:#6B7378 }
+.cu-tag { margin-top:8px; font-size:12px; font-weight:700; border-radius:8px; padding:5px 8px } .cu-tag.r { background:#FBE3E1; color:#8E1B1B } .cu-tag.g { background:#E3F1EB; color:#00573D } .cu-tag.y { background:#FBF1D9; color:#6B4A00 }
 @media (max-width: 700px) { .cu-row { grid-template-columns: 1fr; gap:4px } .cu-row .v { text-align:left } }`; document.head.append(s); })();
+
+// situação de cada frota em cartões (substitui a lista corrida de destaques)
+function cuDestaques(R) {
+  const fim = new Date(R.fim);
+  return `<div class="cu-cards">${R.fr.map(f => {
+    const pior = f.porDia.filter(x => x.dm != null && x.dm < 1).sort((a, b) => a.dm - b.dm)[0];
+    const det = R.det.filter(x => x.placa === f.placa && x.cl === 'manutencao'), ult = det[det.length - 1];
+    const aberta = ult && Math.abs(new Date(ult.fim) - fim) < 120000;
+    let iniAb = null; if (aberta) { iniAb = det.slice().reverse().reduce((acc, x) => acc && Math.abs(new Date(acc.inicio) - new Date(x.fim)) < 120000 ? x : acc, ult); }
+    const ab = f.dm != null && f.dm < DM_META, falta = ab ? (DM_META - f.dm) * 100 : 0;
+    return `<div class="cu-card ${ab ? 'ab' : ''}"><div class="cu-ct"><b>${esc(f.frota)}</b><span class="cu-dm">${dmP(f.dm)}<small>DM no Creare</small></span></div>
+      <div class="cu-kv"><span>Produtivo</span><b>${cuPF(cuP(f.prod, f.H))}</b></div>
+      <div class="cu-kv"><span>Em manutenção</span><b>${cuH(f.man)}</b></div>
+      ${f.at > 0.05 ? `<div class="cu-kv"><span>Atolado / ag. SOS</span><b>${cuH(f.at)}</b></div>` : ''}
+      ${pior ? `<div class="cu-kv"><span>Pior dia</span><b>${dmDiaCurto(pior.dia)} · ${cuH(pior.man)}</b></div>` : ''}
+      ${ab ? `<div class="cu-tag r">${dmF(falta)} pontos abaixo da meta de 96%</div>` : '<div class="cu-tag g">Dentro da meta de 96%</div>'}
+      ${aberta ? `<div class="cu-tag y">${esc((ult.mensagem || 'Manutenção').toLowerCase())} desde ${dmHoraSP(iniAb.inicio)} · ${dmF((fim - new Date(iniAb.inicio)) / 36e5)} h até agora</div>` : ''}</div>`; }).join('')}</div>
+    <p class="muted" style="margin:8px 0 0">Para ficar em 96%, o período comporta no máximo ${dmF(R.H * (1 - DM_META))} h de manutenção por frota. DM oficial: <a href="#/operacao/dm">DM das frotas</a> (pelas OS).</p>`;
+}
 
 function cuEmpilhadas(fr) {
   return `<div class="cu-leg">${CU_GR.map(([, t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>` + fr.map(f => {
@@ -42,9 +67,9 @@ rota('/operacao/dm/creare', async tela => {
       <div class="mk-t"><div class="r">Sem apontamento</div><div class="n">${cuPF(cuP(C.sa, C.H))}</div><div class="s">${cuH(C.sa)} · ${cuH(C.just)} justificadas pela torre</div></div>
       <div class="mk-t"><div class="r">Atolado / aguardando SOS</div><div class="n">${cuH(C.at)}</div><div class="s">${cuPF(cuP(C.at, C.H))} do tempo</div></div></div>
     <div class="cartao"><h2>Como as horas foram usadas, por frota</h2><p class="muted" style="margin-top:0">Cada barra soma 100% das horas da frota no período. À direita, o tempo produtivo. Passe o mouse em cada parte para ver as horas.</p>${cuEmpilhadas(R.fr)}</div>
-    <div class="mk-grid">
+    <div>
       <div class="cartao"><h2>Onde a frota fica parada sem produzir</h2>${mkBarras(paradas, cuH, 'Nenhuma parada sem produção no período.')}</div>
-      <div class="cartao"><h2>Destaques</h2><ul style="margin:0;padding-left:18px;line-height:1.6">${R.dest.map(t => `<li>${t}</li>`).join('')}</ul></div></div>
+      <div class="cartao"><h2>Situação de cada frota</h2>${cuDestaques(R)}</div></div>
     <div class="cartao"><h2>Horas por frota</h2><div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Frota</th><th class="num">Horas</th><th class="num">Produtivas</th><th class="num">Paradas sem produção</th><th class="num">Manutenção</th><th class="num">Atolado</th><th class="num">Sem apontamento</th></tr></thead><tbody>
       ${R.fr.map(f => `<tr><td data-r="Frota"><b>${esc(f.frota)}</b></td><td class="num" data-r="Horas">${cuH(f.H)}</td><td class="num" data-r="Produtivas"><b>${cuH(f.prod)}</b> · ${cuPF(cuP(f.prod, f.H))}</td>
         <td class="num" data-r="Paradas">${cuH(f.par)} · ${cuPF(cuP(f.par, f.H))}</td><td class="num" data-r="Manutenção">${cuH(f.man)}</td><td class="num" data-r="Atolado">${cuH(f.at)}</td><td class="num" data-r="Sem apontamento">${cuH(f.sa)}${f.just ? ` <span class="muted">(${cuH(f.just)} justif.)</span>` : ''}</td></tr>`).join('')}</tbody></table></div></div>

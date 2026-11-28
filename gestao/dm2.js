@@ -4,6 +4,10 @@
 
 if (ROTAS['/operacao/dm'] && !ROTAS['/operacao/dm/creare']) ROTAS['/operacao/dm/creare'] = ROTAS['/operacao/dm'];
 const D2_META = 96;
+// painéis da torre: DM é da manutenção (sai daqui); ordem pedida: Segurança, Jornada, Status da frota (cavalos e carretas), Viagens e metas, Gestão operacional
+if (typeof PL_HUB !== 'undefined') { const ord = ['seguranca', 'jornada', 'logistico', 'cavalos', 'carretas', 'viagens', 'operacional'];
+  if (!PL_HUB.some(h => h[0] === 'jornada')) PL_HUB.push(['jornada', 'Controle de jornada', '#/operacao/jornadas/creare', 0]);
+  const novo = PL_HUB.filter(h => h[0] !== 'dm').sort((a, b) => (ord.indexOf(a[0]) + 1 || 99) - (ord.indexOf(b[0]) + 1 || 99)); PL_HUB.splice(0, PL_HUB.length, ...novo); }
 const d2P = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
 const d2H = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' h';
 const d2Dia = d => d.slice(8, 10) + '/' + d.slice(5, 7);
