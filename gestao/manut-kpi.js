@@ -140,12 +140,20 @@ async function mkPdf(K, P, cl, tend) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...C.cinza); doc.text(r.toUpperCase(), cx + 3, cy + 6);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(...C.texto); doc.text(String(v), cx + 3, cy + 14); });
   y += 46;
+  const dms = tend.map(t => +t.dm).filter(v => !isNaN(v));
+  sec('Disponibilidade mecânica · 12 meses');
+  y = VGP.colunas(doc, { x: ML, y: y + 3, w: W, h: 30, serie: tend.map(t => ({ rot: t.curto, v: t.dm })), fmt: v => Math.round(v) + '%', min: Math.max(0, Math.floor(Math.min(96, ...dms) - 2)), max: 100, meta: 96, abaixo: 96 });
+  precisa(52); { const meio = ML + W / 2 + 4, wm = W / 2 - 4, y0 = y;
+    VGP.txt(doc, 'MTTR por mês', ML, y0, { sz: 9, b: true, cor: C.verde }); VGP.txt(doc, 'MTBF por mês', meio, y0, { sz: 9, b: true, cor: C.verde });
+    const y1 = VGP.linha(doc, { x: ML, y: y0 + 5, w: wm, h: 30, serie: tend.map(t => ({ rot: t.curto, v: t.mttr })), fmt: v => mkN(v) + ' h' });
+    const y2 = VGP.linha(doc, { x: meio, y: y0 + 5, w: wm, h: 30, serie: tend.map(t => ({ rot: t.curto, v: t.mtbf })), fmt: v => mkN(v) + ' h' }); y = Math.max(y1, y2); }
+  if ((K.componentes || []).length) { sec('Componentes que mais falharam'); precisa(K.componentes.length * 6.4 + 6); y = VGP.barrasH(doc, { x: ML, y: y + 3, w: W * 0.8, itens: K.componentes.map(x => ({ rot: x.componente, v: x.n })), fmt: v => mkN(v) + 'x', rotW: 55 }); }
+  if ((K.frotas || []).some(x => +x.horas > 0)) { const fp = K.frotas.filter(x => +x.horas > 0).slice(0, 10); sec('Frotas que mais ficaram paradas'); precisa(fp.length * 6.4 + 6); y = VGP.barrasH(doc, { x: ML, y: y + 3, w: W * 0.8, itens: fp.map(x => ({ rot: x.frota || '—', v: x.horas })), fmt: mkH, rotW: 30 }); }
   sec('Tendência dos últimos 12 meses');
   tab(['Mês', 'DM', 'MTTR', 'MTBF', 'Corretivas', 'Preventivas', 'Horas paradas'], tend.map(t => [t.rot, mkP(t.dm), mkH(t.mttr), mkH(t.mtbf), mkN(t.corretivas_abertas), mkN(t.preventivas_encerradas), mkH(t.horas_paradas)]), { styles: { fontSize: 8, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
   sec('Tempo médio por tipo de OS');
   tab(['Tipo', 'OS encerradas', 'Tempo médio', 'Tempo total'], (K.por_tipo || []).map(x => [MK_TIPO[x.tipo] || x.tipo, mkN(x.n), mkH(x.media_h), mkH(x.total_h)]));
   if ((K.linhas || []).length) { sec('Tempo por linha de serviço (15 maiores)'); tab(['Serviço', 'Vezes', 'Médio', 'Maior', 'Total'], K.linhas.slice(0, 15).map(x => [x.servico, mkN(x.n), mkH(x.media_h), mkH(x.max_h), mkH(x.total_h)])); }
-  if ((K.componentes || []).length) { sec('Componentes que mais falharam'); tab(['Componente', 'Falhas'], K.componentes.map(x => [x.componente, mkN(x.n)])); }
   if ((K.frotas || []).length) { sec('Indicadores por frota'); tab(['Frota', 'DM', 'Horas paradas', 'OS', 'Corretivas', 'MTTR'], K.frotas.map(x => [x.frota || '—', mkP(x.dm), mkH(x.horas), mkN(x.os), mkN(x.corretivas), mkH(x.mttr)])); }
   if ((ap.casos || []).length) { sec('Corretivas até 30 dias após uma preventiva'); tab(['Frota', 'Corretiva', 'Preventiva anterior', 'Dias depois'], ap.casos.map(x => [x.frota || '', x.os || '', x.prev || '', mkN(x.dias, 1)])); }
   precisa(30); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...C.cinza);
