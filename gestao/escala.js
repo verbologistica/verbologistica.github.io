@@ -42,7 +42,7 @@ rota('/operacao/escala', async tela => {
   document.body.classList.add('pl-largo'); if (typeof vgCardsCss === 'function') vgCardsCss();
   if (!document.getElementById('es-css')) document.head.insertAdjacentHTML('beforeend', `<style id="es-css">.es-leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:#33454F;margin:-2px 0 12px}.es-leg span{display:inline-flex;align-items:center;gap:6px}
     .es-q{display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.08)}.es-ok{color:#1E8E57;font-size:15px;line-height:1}.es-x{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#EB5757;color:#fff;font-size:12px;line-height:1}
-    .es-grade td.es-c{padding:3px 2px;cursor:pointer;min-width:42px}.es-d{height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center}.es-grade td.es-c:hover .es-d{box-shadow:0 0 0 2px #0B8457 inset}.es-grade th.fds{background:#F6F8F9}.es-x.es-a{background:#E2B93B}</style>`);
+    .es-grade td.es-c{padding:3px 2px;cursor:pointer;min-width:42px}.es-d{height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center}.es-grade td.es-c:hover .es-d{box-shadow:0 0 0 2px #0B8457 inset}.es-grade th.fds{background:#F6F8F9}.es-x.es-a{background:#E2B93B}.es-cob{font-size:10px;font-weight:600;color:#33454F;line-height:1.05;text-align:center;overflow:hidden;max-width:44px}.es-d{position:relative;gap:2px}.es-pt{display:inline-block;width:7px;height:7px;border-radius:50%;background:#EB5757}.es-d .es-pt{position:absolute;top:3px;right:3px}.es-grade tr.es-eq td{background:#F3F7F5;border-top:2px solid #CFE3D8;padding:6px 8px}</style>`);
   // período padrão = competência do fechamento do RH (dia 21 a dia 20)
   const P = estado.params, hoje = hojeISO(), c21 = +hoje.slice(8) >= 21 ? hoje.slice(0, 8) + '21' : somaDias(hoje.slice(0, 8) + '01', -1).slice(0, 8) + '21', c20 = somaDias(c21, 32).slice(0, 8) + '20';
   const ini = P.get('de') || c21, fimR = P.get('ate') || c20;
@@ -82,6 +82,27 @@ rota('/operacao/escala', async tela => {
     .forEach(j => div.push({ d: esDia(j.ini), m: j.nome, tipo: 'Jornada sem escala', det: `${j.frotas.join(', ')} · ${jcHora(j.ini)} (${jcH(j.trab)}) · confira o nome na planilha ou inclua na escala`, g: 'medio' }));
   div.sort((a, b) => b.d.localeCompare(a.d));
   const n = t => div.filter(x => x.tipo === t).length;
+  // equipes (trinca = 1 caminhão): fixos + folguista; o folguista mostra, no dia, quem ele cobre
+  const frN = f => { const m = String(f || '').toUpperCase().match(/([A-Z]+)\D*0*(\d+)/); return m ? `${m[1]}-${m[2].padStart(3, '0')}` : ''; };
+  const eqs = [];
+  mots.forEach(m => { const fr = frN(m.frota) || frN(es.find(x => x.motorista_norm === m.norm && x.frota)?.frota); m.folguista = /folguista/i.test(m.funcao || '') || es.some(x => x.motorista_norm === m.norm && x.status === 'COB');
+    let q = eqs.find(e => (m.trinca && e.trinca === m.trinca && e.frota === fr) || (!m.trinca && e.frota === fr)) || eqs.find(e => e.frota === fr);
+    if (!q) eqs.push(q = { trinca: m.trinca, frota: fr || 'sem frota', fixos: [], folg: [] }); if (!q.trinca && m.trinca) q.trinca = m.trinca;
+    (m.folguista ? q.folg : q.fixos).push(m); });
+  eqs.forEach(q => { q.fixos.forEach((m, i) => { m.papel = `Fixo ${q.fixos.length > 1 ? i + 1 : ''}${m.horario ? ' · ' + m.horario : ' · horário não informado'}`.replace('Fixo  ·', 'Fixo ·'); m.eq = q; });
+    q.folg.forEach(m => { m.papel = `Folguista · cobre ${q.fixos.map(f => f.nome.split(' ')[0]).join(' e ') || 'a equipe'}`; m.eq = q; }); });
+  eqs.sort((a, b) => String(a.trinca || 'zz').localeCompare(String(b.trinca || 'zz')) || a.frota.localeCompare(b.frota));
+  const ES_K = { extra: '#D9C8FF', falta: '#F8C9C9', manual: '#FBE3A6' }, ES_KN = { extra: 'Extra: trabalhou na folga', falta: 'Falta: escalado, sem ponto e sem jornada no Creare', manual: 'Alteração manual no RHiD (marcação incluída/ajustada)' };
+  const esCel = (m, d) => { const c = cel(m, d); if (d > hoje) return { c };
+    const jj = jorDe(m.nome, d), p = pontoDe(m.nome, d), dv = div.filter(x => x.m === m.nome && x.d === d), trab = c && ['T', 'COB', 'ADM'].includes(c.status);
+    let k = null;
+    if (c?.status === 'F' && (jj.length || p)) k = 'extra';
+    else if (trab && d < hoje && !jj.length && !p && temPonto) k = 'falta';
+    else if (p && p.marcacoes.some(x => x.o && x.o !== 'O')) k = 'manual';
+    const cobre = c?.status === 'COB' && m.eq ? m.eq.fixos.filter(f => cel(f, d)?.status === 'F').map(f => f.nome.split(' ')[0]).join(' + ') : '';
+    const sem = ['Trabalhou na folga', 'Ponto em dia de folga', 'Marcação incluída no RHiD'];
+    const outra = !k && dv.some(x => !sem.includes(x.tipo)) || (k === 'manual' && dv.some(x => !sem.includes(x.tipo)));
+    return { c, k, cobre, outra, ok: !k && !dv.length && trab && d < hoje && (jj.length || p) }; };
   const card = (cor, ic, t, v, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${(typeof VG_IC !== 'undefined' && VG_IC[ic]) || PL_IC[ic] || ''}<span>${t}</span></h3><div class="pl-n">${v}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const diaSem = d => ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(d + 'T12:00:00').getDay()];
   tela.innerHTML = `<div class="pl-wrap">
@@ -97,14 +118,18 @@ rota('/operacao/escala', async tela => {
         ${card('#E2B93B', 'relogio', 'Escalado sem jornada', n('Escalado sem jornada no Creare'), 'dia de trabalho sem jornada no Creare')}
         ${card('#9AA5B1', 'volante', 'Jornada sem escala', n('Jornada sem escala'), 'motorista ou dia fora da planilha')}
         ${temPonto ? card('#C5A3FF', 'relogio', 'Ponto × Creare', div.filter(x => x.p && x.tipo !== 'Marcação incluída no RHiD').length, `${n('Fim: ponto × Creare')} fim divergente · ${n('Jornada sem ponto')} sem ponto · ${n('Ponto em dia de folga')} na folga`) : ''}</div></div>
-    <div class="cartao" style="margin-top:12px"><h2>Escala do período</h2>
-      <div class="es-leg"><span><i class="es-q" style="background:#DDF3E7"></i>Dia de trabalho</span><span><i class="es-q" style="background:#FBEFCF"></i>Folguista cobrindo outra frota</span><span><i class="es-q" style="background:#EEF1F3"></i>Folga</span><span><i class="es-q" style="background:#DCEBFA"></i>Administrativo</span>
-        <span><b class="es-ok">✓</b> escala, Creare${temPonto ? ' e ponto' : ''} conferem</span><span><b class="es-x">!</b> divergência</span><span><b class="es-x es-a">!</b> ponto de atenção (ex.: marcação incluída no RHiD)</span><span class="muted">Clique no dia para ver o detalhe.</span></div>
-      ${mots.length ? `<div class="tabela-wrap"><table class="tabela compacta es-grade"><thead><tr><th style="min-width:230px">Motorista</th>${dias.map(d => { const w = new Date(d + 'T12:00:00').getDay(); return `<th class="num${w === 0 || w === 6 ? ' fds' : ''}" style="${d === hoje ? 'background:#FFF1C9;' : ''}">${d.slice(8)}/${d.slice(5, 7)}<div class="muted" style="font-weight:400;text-transform:none">${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][w]}</div></th>`; }).join('')}</tr></thead><tbody>
-        ${mots.map((m, mi) => `<tr><td><b>${esc(m.nome)}</b><div class="muted" style="font-size:12px">${esc([m.funcao, m.frota, m.horario].filter(Boolean).join(' · '))}</div></td>
-          ${dias.map(d => { const c = cel(m, d), dv = d <= hoje ? div.filter(x => x.m === m.nome && x.d === d) : [], jj = d <= hoje ? jorDe(m.nome, d) : [], p = d <= hoje ? pontoDe(m.nome, d) : null;
-            const bg = c ? ES_BG[c.status] : '#fff', ok = !dv.length && c && ['T', 'COB'].includes(c.status) && d < hoje && (jj.length || p);
-            return `<td class="es-c" data-es="${mi}|${d}"><div class="es-d" style="background:${bg};${c ? '' : 'border:1px dashed #E1E6E9;'}">${dv.some(x => x.g !== 'medio') ? '<b class="es-x">!</b>' : dv.length ? '<b class="es-x es-a">!</b>' : ok ? '<b class="es-ok">✓</b>' : ''}</div></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Sem escala no período.</div>'}</div>
+    <div class="cartao" style="margin-top:12px"><h2>Escala do período · por equipe</h2>
+      <div class="es-leg"><span><i class="es-q" style="background:#DDF3E7"></i>Trabalho</span><span><i class="es-q" style="background:#F1F3F5"></i>Folga</span>
+        <span><i class="es-q" style="background:#D9C8FF"></i>Extra (trabalhou na folga)</span><span><i class="es-q" style="background:#F8C9C9"></i>Falta (escalado, sem ponto${temPonto ? '' : ''} e sem Creare)</span><span><i class="es-q" style="background:#FBE3A6"></i>Alteração manual no RHiD</span>
+        <span><b class="es-ok">✓</b> escala, Creare${temPonto ? ' e ponto' : ''} conferem</span><span><i class="es-pt"></i> outra divergência (início/fim, sem ponto…)</span><span class="muted">No folguista aparece quem ele cobre. Clique no dia para ver o detalhe.</span></div>
+      ${eqs.length ? `<div class="tabela-wrap"><table class="tabela compacta es-grade"><thead><tr><th style="min-width:230px">Equipe / motorista</th>${dias.map(d => { const w = new Date(d + 'T12:00:00').getDay(); return `<th class="num${w === 0 || w === 6 ? ' fds' : ''}" style="${d === hoje ? 'background:#FFF1C9;' : ''}">${d.slice(8)}/${d.slice(5, 7)}<div class="muted" style="font-weight:400">${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][w]}</div></th>`; }).join('')}</tr></thead><tbody>
+        ${eqs.map(q => `<tr class="es-eq"><td colspan="${dias.length + 1}"><b>Equipe ${esc(q.trinca || '—')} · ${esc(q.frota)}</b> <span class="muted">${q.fixos.length} fixo(s) · ${q.folg.length ? q.folg.length + ' folguista' : '<span style="color:#C0392B">sem folguista</span>'}</span></td></tr>
+          ${[...q.fixos, ...q.folg].map(m => { const mi = mots.indexOf(m); return `<tr><td><b>${esc(m.nome)}</b><div class="muted" style="font-size:12px">${esc(m.papel)}</div></td>
+          ${dias.map(d => { const x = esCel(m, d), c = x.c;
+            const vis = x.k ? ES_K[x.k] : (c ? (['T', 'COB', 'ADM'].includes(c.status) ? '#DDF3E7' : '#F1F3F5') : '#fff');
+            const txt = m.folguista && c?.status === 'COB' ? `<span class="es-cob">${esc(x.cobre || '—')}</span>` : c?.status === 'ADM' ? '<span class="es-cob">adm.</span>' : '';
+            return `<td class="es-c" data-es="${mi}|${d}" title="${esc(x.k ? ES_KN[x.k] : '')}"><div class="es-d" style="background:${vis};${c ? '' : 'border:1px dashed #E1E6E9;'}">${txt}${x.ok ? '<b class="es-ok">✓</b>' : ''}${x.outra ? '<i class="es-pt"></i>' : ''}</div></td>`; }).join('')}</tr>`; }).join('')}`).join('')}</tbody></table></div>
+        <p class="muted" style="margin-top:8px">A planilha da operação não informa o turno (dia/noite) de cada fixo — só o horário de alguns. Com o turno preenchido na aba Cadastro, a equipe passa a mostrar "Fixo dia", "Fixo noite" e o folguista.</p>` : '<div class="vazio">Sem escala no período.</div>'}</div>
     ${div.length ? (() => { const tipos = [...new Set(div.map(x => x.tipo))], nomes = [...new Set(div.map(x => x.m))].sort((a, b) => a.localeCompare(b));
       return `<div class="cartao"><h2>Resumo por motorista</h2><div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Motorista</th>${tipos.map(t => `<th class="num">${t}</th>`).join('')}</tr></thead><tbody>
         ${nomes.map(nm => `<tr><td class="nowrap"><b>${esc(nm)}</b></td>${tipos.map(t => { const q = div.filter(x => x.m === nm && x.tipo === t).length; return `<td class="num">${q || '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`; })() : ''}
@@ -112,7 +137,7 @@ rota('/operacao/escala', async tela => {
       ${div.map(x => `<tr data-tipo="${esc(x.tipo)}"><td class="nowrap">${dataBR(x.d)}</td><td>${esc(x.m)}</td><td><span class="tag ${x.g === 'crit' ? 'vermelho' : x.g === 'alto' ? 'amarelo' : ''}">${x.tipo}</span></td><td class="muted">${esc(x.det)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma divergência no período.</div>'}
       <p class="muted">Ponto × Creare: diferença acima de 30 min no início ou no fim. A jornada conta no dia em que começou. Nomes com grafia diferente entre a planilha e o Creare (ex.: Souza × Sousa) são reconhecidos pelo primeiro e último nome.</p></div></div>`;
   $$('[data-es]', tela).forEach(td => td.onclick = () => { const [mi, d] = td.dataset.es.split('|'), m = mots[+mi], c = cel(m, d), jj = d <= hoje ? jorDe(m.nome, d) : [], p = d <= hoje ? pontoDe(m.nome, d) : null, dv = div.filter(x => x.m === m.nome && x.d === d);
-    const st = c ? ({ T: 'Dia de trabalho', COB: 'Folguista cobrindo ' + (c.frota || ''), F: 'Folga', ADM: 'Administrativo' })[c.status] : 'Fora da escala';
+    const xc = esCel(m, d), st = (c ? ({ T: 'Trabalho', COB: 'Trabalho (folguista) · cobre ' + (xc.cobre || '—') + (c.frota ? ' · ' + c.frota : ''), F: 'Folga', ADM: 'Trabalho (administrativo)' })[c.status] : 'Fora da escala') + (xc.k ? ' — ' + ES_KN[xc.k] : '');
     modal(`<div><h2>${esc(m.nome)} · ${dataBR(d)}</h2><div class="tabela-wrap"><table class="tabela compacta"><tbody>
       <tr><th style="width:170px">Escala</th><td><b>${esc(st)}</b>${c?.status === 'T' && c.frota ? ' · ' + esc(c.frota) : ''}${c?.horario ? ' · ' + esc(c.horario) : ''}</td></tr>
       <tr><th>Jornada no Creare</th><td>${jj.length ? jj.map(j => `${jcHora(j.ini)} → ${j.aberta ? 'em andamento' : jcHora(j.fim)} · <b>${jcH(j.trab)}</b>${j.al.length ? ' · ' + j.al.map(a => esc(a[1])).join(' · ') : ''}`).join('<br>') : '<span class="muted">sem jornada</span>'}</td></tr>
