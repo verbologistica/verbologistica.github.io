@@ -32,7 +32,9 @@ const vgCardsCss = () => { if (!document.getElementById('vg-cards-css')) documen
   .pl-c.vg-card{display:flex;flex-direction:column}.pl-c.vg-card h3{flex-wrap:nowrap!important;align-items:flex-start;min-height:2.6em;margin:0}
   .pl-c.vg-card h3 svg{flex:none;margin-top:1px}.pl-c.vg-card h3 span{flex:1;min-width:0;line-height:1.3}.pl-c.vg-card .pl-pct{margin-top:auto;padding-top:10px}</style>`); };
 
-// monta as jornadas de cada motorista: uma nova começa depois de "fim de turno", de descanso longo (≥ 4h) ou de 4h sem nenhum apontamento dele
+// monta as jornadas de cada motorista pela regra da Verbo (Ana, 29/11/2026): a jornada é marcada só por "Início de turno", "Refeição" e "Fim de turno",
+// que o motorista é obrigado a apontar. Início abre a jornada; Fim fecha. Sem o fim, a jornada fica aberta até o próximo início (e vira alerta);
+// apontamento sem início aberto abre a jornada com o alerta "Início de turno não apontado".
 function jcJornadas(rows) {
   const porMot = {};
   rows.forEach(([mot, placa, frota, cod, cat, msg, ini, fim]) => {
@@ -43,14 +45,13 @@ function jcJornadas(rows) {
   Object.values(porMot).forEach(({ nome, ev }) => {
     ev.sort((a, b) => a.i - b.i);
     let atual = null, fimAnterior = null;
-    // registros curtos (< 1h, ex.: motorista que entra só para apontar "necessidades") aparecem, mas não contam como jornada anterior na interjornada
     const fecha = () => { if (atual && atual.ev.length) { atual.curto = (atual.fim - atual.ini) < 36e5; js.push(atual); if (!atual.curto) fimAnterior = atual.fim; } atual = null; };
+    const abre = (e, marcado) => { atual = { nome, ev: [], ini: e.i, fim: e.f, ultimoFim: e.f, fimAnterior, inicioMarcado: marcado, fimMarcado: false }; };
     ev.forEach(e => {
-      const longo = e.g === 'descanso' && (e.f - e.i) / 36e5 >= JC.DESCANSO_LONGO_H;
-      if (atual && (e.i - atual.ultimoFim) / 36e5 >= JC.QUEBRA_H) fecha();
-      if (longo || JC.FIM_TURNO.includes(e.cod)) { if (atual) { atual.fim = Math.max(atual.ultimoFim, e.i); atual.fimMarcado = JC.FIM_TURNO.includes(e.cod); fecha(); } return; }
-      if (!atual) atual = { nome, ev: [], ini: e.i, fim: e.f, ultimoFim: e.f, fimAnterior };
-      atual.ev.push(e); atual.fim = Math.max(atual.fim, e.f); atual.ultimoFim = Math.max(atual.ultimoFim, e.f);
+      if (JC.INICIO_TURNO.includes(e.cod)) { fecha(); abre(e, true); atual.ev.push(e); return; }
+      if (JC.FIM_TURNO.includes(e.cod)) { if (atual) { atual.fim = Math.max(atual.ultimoFim, e.i); atual.fimMarcado = true; atual.ev.push(e); fecha(); } return; }
+      if (!atual) { if (e.g === 'sem' || e.g === 'descanso') return; abre(e, false); }
+      atual.ev.push(e); if (e.g !== 'sem') { atual.fim = Math.max(atual.fim, e.f); atual.ultimoFim = Math.max(atual.ultimoFim, e.f); }
     });
     fecha();
   });
@@ -63,16 +64,20 @@ function jcMedir(j) {
     const h = Math.max(0, (Math.min(e.f, j.fim) - e.i) / 36e5); t[e.g] += h;
     if (e.g === 'direcao') { if (pausa >= 0.5) dirCont = 0; pausa = 0; dirCont += h; dirMax = Math.max(dirMax, dirCont); } else pausa += h;
   });
-  const dur = (j.fim - j.ini) / 36e5, trab = Math.max(0, dur - t.refeicao - t.descanso), inter = j.fimAnterior ? (j.ini - j.fimAnterior) / 36e5 : null;
+  // jornada = do início ao fim do turno, menos a refeição (só ela é descontada)
+  const dur = (j.fim - j.ini) / 36e5, trab = Math.max(0, dur - t.refeicao), inter = j.fimAnterior ? (j.ini - j.fimAnterior) / 36e5 : null;
   const frotas = [...new Set(j.ev.map(e => e.frota))];
+  const aberta = !j.fimMarcado && Date.now() - j.ultimoFim < 15 * 60000;
   const al = [];
   if (j.curto) return { ...j, t, dur, trab, inter, dirMax, frotas, al: [['medio', 'Registro curto (menos de 1h)']], aberta: false };
+  if (!j.inicioMarcado) al.push(['crit', 'Início de turno não apontado']);
+  if (!j.fimMarcado && !aberta) al.push(['crit', 'Fim de turno não apontado']);
   if (trab > 12) al.push(['crit', `Jornada de ${jcH(trab)} (acima de 12h)`]); else if (trab > 10) al.push(['alto', `Jornada de ${jcH(trab)} (acima de 8h + 2h extras)`]);
   if (inter != null && inter < 11) al.push([inter < 8 ? 'crit' : 'alto', `Interjornada de ${jcH(inter)} (mínimo 11h)`]);
   if (dirMax > 5.5) al.push(['alto', `${jcH(dirMax)} de direção sem pausa de 30 min (máx. 5h30)`]);
-  if (trab > 6 && t.refeicao < 1) al.push(['medio', t.refeicao ? `Refeição de ${jcH(t.refeicao)} (mínimo 1h)` : 'Sem refeição apontada']);
+  if (trab > 6 && t.refeicao < 1) al.push([t.refeicao ? 'medio' : 'alto', t.refeicao ? `Refeição de ${jcH(t.refeicao)} (mínimo 1h)` : 'Refeição não apontada']);
   if (t.sem >= 0.5) al.push(['medio', `${jcH(t.sem)} sem apontamento`]);
-  return { ...j, t, dur, trab, inter, dirMax, frotas, al, aberta: Date.now() - j.ultimoFim < 15 * 60000 && !j.fimMarcado };
+  return { ...j, t, dur, trab, inter, dirMax, frotas, al, aberta };
 }
 // jornada acima de 12h exige tratativa da torre; a tratativa é achada pelo motorista e pelo início (tolerância de 30 min)
 // a exigência vale de 28/11/2026 em diante; jornadas anteriores aparecem, mas não pedem justificativa
@@ -195,8 +200,8 @@ rota('/operacao/jornadas/creare', async tela => {
           : ed ? `<button type="button" class="btn peq prim mo-pisca" data-jt="${k}">Justificar</button>` : '<span class="tag vermelho">Falta justificativa da torre</span>'}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="vazio">Nenhuma jornada no período.</div>'}</div>
     <div class="cartao"><h2>Como é calculado</h2><ul class="muted" style="margin:0;padding-left:18px;line-height:1.55">
-      <li>Cada jornada vai do primeiro ao último apontamento do motorista. Uma nova jornada começa depois de "fim de turno / troca", de descanso de 4h ou mais, ou de 4h sem nenhum apontamento dele.</li>
-      <li><b>Jornada</b> = do início ao fim, menos refeição e descanso. Tempo de espera (filas, aguardando documento) conta como jornada. A frota é a da data do apontamento (Frotas × placas).</li>
+      <li>A jornada é marcada pelos apontamentos obrigatórios do motorista: <b>Início de turno</b>, <b>Refeição</b> e <b>Fim de turno</b>. Sem o fim apontado, a jornada fica aberta até o próximo início e aparece o alerta "Fim de turno não apontado"; apontamento sem início aberto gera "Início de turno não apontado".</li>
+      <li><b>Jornada</b> = do início ao fim do turno, menos a refeição. Tempo de espera (filas, aguardando) conta como jornada. A frota é a da data do apontamento (Frotas × placas).</li>
       <li>Alertas: jornada acima de 10h (8h + 2h extras) ou de 12h; interjornada abaixo de 11h; mais de 5h30 de direção sem pausa de 30 min; refeição abaixo de 1h em jornada acima de 6h; períodos sem apontamento.</li>
       <li><b>Acima de 12h</b>: a torre registra o que aconteceu e a ação tomada. Enquanto faltar, a linha pisca, o sistema apita e os painéis não podem ser exportados.</li>
       <li>Referências: Lei 13.103/2015 e CLT art. 235-C. Confirmar com o jurídico, inclusive o que o acordo coletivo permite.</li></ul>
