@@ -42,6 +42,8 @@ rota('/operacao/escala', async tela => {
   const P = estado.params, hoje = hojeISO(), pm = hoje.slice(0, 8) + '01', ultimo = somaDias(somaDias(pm, 32).slice(0, 8) + '01', -1);
   const ini = P.get('de') || pm, fimR = P.get('ate') || ultimo;
   const ed = tem('administrador', 'operacao', 'rh', 'dp');
+  // a mesma tela é o "Controle de jornada" do RH (conciliação) e a "Escala dos motoristas" da operação
+  const RH = /^#\/rh\//.test(location.hash), base = RH ? '#/rh/controle-jornada' : '#/operacao/escala';
   let es, D, pt;
   try { [es, D, pt] = await Promise.all([api.listar('motorista_escala', `data=gte.${ini}&data=lte.${fimR}&order=data&limit=10000`), jcCarregar(ini, fimR < hoje ? fimR : hoje).catch(() => null),
     api.listar('ponto_marcacoes', `data=gte.${ini}&data=lte.${fimR}&select=pessoa,data,folga,marcacoes,horario&limit=5000`).catch(() => [])]); } catch (err) { falha(err); return; }
@@ -78,8 +80,8 @@ rota('/operacao/escala', async tela => {
   const card = (cor, ic, t, v, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${(typeof VG_IC !== 'undefined' && VG_IC[ic]) || PL_IC[ic] || ''}<span>${t}</span></h3><div class="pl-n">${v}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const diaSem = d => ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(d + 'T12:00:00').getDay()];
   tela.innerHTML = `<div class="pl-wrap">
-    <div class="topo"><div><h1>Escala dos motoristas</h1><p class="sub">Escala da operação cruzada com a jornada apontada no Creare e o ponto do Control iD (RHiD).</p></div>
-      <div class="acoes">${ed ? '<button class="btn prim" id="es-imp">Importar planilha da escala</button>' : ''}<a class="btn" href="#/operacao/jornadas/creare">Controle de jornada</a></div></div>
+    <div class="topo"><div><h1>${RH ? 'Controle de jornada' : 'Escala dos motoristas'}</h1><p class="sub">${RH ? 'Conciliação de cada motorista, dia a dia: escala da operação × jornada apontada no Creare × ponto do Control iD (RHiD).' : 'Escala da operação cruzada com a jornada apontada no Creare e o ponto do Control iD (RHiD).'}</p></div>
+      <div class="acoes">${ed ? '<button class="btn prim" id="es-imp">Importar planilha da escala</button>' : ''}<a class="btn" href="#/operacao/jornadas/creare">Jornadas no Creare</a></div></div>
     <form class="filtros pl-barra" id="es-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fimR}"></label><button class="btn prim">Ver</button></form>
     ${es.length ? '' : '<div class="cartao" style="border-left:4px solid #E2B93B"><b>Nenhuma escala no período.</b> <span class="muted">Importe a planilha da operação (aba "Escala").</span></div>'}
     <div class="pl-painel">
@@ -105,7 +107,7 @@ rota('/operacao/escala', async tela => {
       ${div.map(x => `<tr data-tipo="${esc(x.tipo)}"><td class="nowrap">${dataBR(x.d)}</td><td>${esc(x.m)}</td><td><span class="tag ${x.g === 'crit' ? 'vermelho' : x.g === 'alto' ? 'amarelo' : ''}">${x.tipo}</span></td><td class="muted">${esc(x.det)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma divergência no período.</div>'}
       <p class="muted">Ponto × Creare: diferença acima de 30 min no início ou no fim. A jornada conta no dia em que começou. Nomes com grafia diferente entre a planilha e o Creare (ex.: Souza × Sousa) são reconhecidos pelo primeiro e último nome.</p></div></div>`;
   $('#es-tipo')?.addEventListener('change', e => $$('#tela tr[data-tipo]').forEach(tr => { tr.style.display = !e.target.value || tr.dataset.tipo === e.target.value ? '' : 'none'; }));
-  $('#es-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/operacao/escala?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
+  $('#es-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = base + '?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
   $('#es-imp')?.addEventListener('click', async () => {
     const r = await modal(`<form><h2>Importar a escala</h2><p class="muted">Use a planilha da operação ("Escala Motoristas Verbo"). O sistema lê a aba <b>Escala</b> (T, F, ADM e a frota que o folguista cobre) e o horário da aba <b>Cadastro</b>. Dias que já estão no sistema são atualizados; nada é apagado.</p>
       <div class="form"><label class="campo largo">Planilha (.xlsx) *<input type="file" name="arq" accept=".xlsx,.xls" required></label></div>
@@ -117,8 +119,13 @@ rota('/operacao/escala', async tela => {
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Importar</button></div></form>`);
     if (!ok) return;
     try { let nv = 0, al = 0; for (let i = 0; i < p.L.length; i += 400) { const x = await api.rpc('escala_importar', { p_linhas: p.L.slice(i, i + 400), p_arquivo: arq.name }); nv += x.novos; al += x.alterados; }
-      aviso(`Escala importada: ${nv} dia(s) novo(s), ${al} alterado(s).`); location.hash = '#/operacao/escala?' + new URLSearchParams({ de: p.ini, ate: p.fim }); } catch (err) { falha(err); }
+      aviso(`Escala importada: ${nv} dia(s) novo(s), ${al} alterado(s).`); location.hash = base + '?' + new URLSearchParams({ de: p.ini, ate: p.fim }); } catch (err) { falha(err); }
   });
 });
 // menu: "Escala dos motoristas" logo abaixo de "Painéis"
 { const i = MENU.findIndex(m => m[1] === '#/operacao/painel'); if (i >= 0 && !MENU.some(m => m[1] === '#/operacao/escala')) MENU.splice(i + 1, 0, ['Escala dos motoristas', '#/operacao/escala', [...MENU[i][2], 'rh', 'dp'], MENU[i][3], null, true]); }
+// RH › Controle de jornada (conciliação escala × Creare × ponto): RH/DP, torre (operação), diretoria e administrador
+rota('/rh/controle-jornada', tela => ROTAS['/operacao/escala'](tela));
+{ const j = MENU.findIndex(m => m[1] === '#/operacao/jornadas/creare' && m[0] === 'Controle de jornada'); if (j >= 0) MENU.splice(j, 1);
+  const i = MENU.findIndex(m => m[1] === '#/rh/colaboradores');
+  if (i >= 0 && !MENU.some(m => m[1] === '#/rh/controle-jornada')) MENU.splice(i + 1, 0, ['Controle de jornada', '#/rh/controle-jornada', ['administrador', 'rh', 'dp', 'operacao', 'diretoria'], MENU[i][3], null, true]); }
