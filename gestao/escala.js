@@ -9,8 +9,11 @@ const esTok = s => jcNorm(s).split(' ').filter(t => t && !['DE', 'DA', 'DO', 'DO
 function esMesmo(a, b) {
   const x = esTok(a), y = esTok(b); if (!x.length || !y.length) return false;
   if (x.join(' ') === y.join(' ')) return true;
-  const sx = t => t.replace(/Z/g, 'S');
-  return sx(x[0]) === sx(y[0]) && sx(x[x.length - 1]) === sx(y[y.length - 1]);
+  const sx = t => t.replace(/Z/g, 'S'), X = x.map(sx), Y = y.map(sx);
+  if (X[0] !== Y[0]) return false;
+  // primeiro e último nome iguais, ou os dois primeiros nomes iguais, ou um nome contido no outro (ex.: "Cleber Rodrigues Macedo" × "Cleber Rodrigues Macedo Pereira")
+  const [m, M] = X.length <= Y.length ? [X, Y] : [Y, X];
+  return X[X.length - 1] === Y[Y.length - 1] || (X.length > 1 && Y.length > 1 && X[1] === Y[1]) || m.every(t => M.includes(t));
 }
 const esDia = ts => new Date(ts).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
@@ -67,7 +70,7 @@ rota('/operacao/escala', async tela => {
       const di = minDif(ent, ji), df = minDif(sai, jf);
       if (Math.abs(di) > 30) div.push({ d, m: m.nome, tipo: 'Início: ponto × Creare', det: `ponto ${hm(mk[0])} · Creare ${jcHora(ji)} (${di > 0 ? '+' : ''}${di} min)`, g: 'medio', p: 1 });
       if (mk.length > 1 && !jj.some(j => j.aberta) && Math.abs(df) > 30) div.push({ d, m: m.nome, tipo: 'Fim: ponto × Creare', det: `ponto ${hm(mk[mk.length - 1])} · Creare ${jcHora(jf)} (${df > 0 ? '+' : ''}${df} min${df > 0 ? ': ponto depois do fim no Creare' : ': fim no Creare depois do ponto'})`, g: 'alto', p: 1 }); }
-    if (p && p.marcacoes.some(x => x.o && x.o !== 'O')) div.push({ d, m: m.nome, tipo: 'Marcação incluída no RHiD', det: `incluída/ajustada: ${p.marcacoes.filter(x => x.o && x.o !== 'O').map(x => x.h.slice(11, 16)).join(' · ')}`, g: 'medio', p: 1 }); }));
+    if (p && p.marcacoes.some(x => x.o && x.o !== 'O')) div.push({ d, m: m.nome, tipo: 'Marcação incluída no RHiD', det: `não veio do relógio/app (incluída ou ajustada no RHiD): ${p.marcacoes.filter(x => x.o && x.o !== 'O').map(x => x.h.slice(11, 16)).join(' · ')}`, g: 'medio', p: 1 }); }));
   js.filter(j => esDia(j.ini) >= ini && esDia(j.ini) <= fimR && !mots.some(m => esMesmo(j.nome, m.nome) && cel(m, esDia(j.ini))))
     .forEach(j => div.push({ d: esDia(j.ini), m: j.nome, tipo: 'Jornada sem escala', det: `${j.frotas.join(', ')} · ${jcHora(j.ini)} (${jcH(j.trab)}) · confira o nome na planilha ou inclua na escala`, g: 'medio' }));
   div.sort((a, b) => b.d.localeCompare(a.d));
@@ -86,7 +89,7 @@ rota('/operacao/escala', async tela => {
         ${card('#EB5757', 'alerta', 'Trabalhou na folga', n('Trabalhou na folga'), 'jornada no Creare em dia de folga')}
         ${card('#E2B93B', 'relogio', 'Escalado sem jornada', n('Escalado sem jornada no Creare'), 'dia de trabalho sem jornada no Creare')}
         ${card('#9AA5B1', 'volante', 'Jornada sem escala', n('Jornada sem escala'), 'motorista ou dia fora da planilha')}
-        ${temPonto ? card('#C5A3FF', 'relogio', 'Ponto × Creare', div.filter(x => x.p).length, `${n('Fim: ponto × Creare')} fim divergente · ${n('Jornada sem ponto')} sem ponto · ${n('Ponto em dia de folga')} na folga`) : ''}</div></div>
+        ${temPonto ? card('#C5A3FF', 'relogio', 'Ponto × Creare', div.filter(x => x.p && x.tipo !== 'Marcação incluída no RHiD').length, `${n('Fim: ponto × Creare')} fim divergente · ${n('Jornada sem ponto')} sem ponto · ${n('Ponto em dia de folga')} na folga`) : ''}</div></div>
     <div class="cartao" style="margin-top:12px"><h2>Escala do período</h2>
       <p class="muted" style="margin-top:-4px">${Object.entries(ES_COR).map(([k, [c, t]]) => `<span style="white-space:nowrap;margin-right:12px"><i style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${c};margin-right:5px;vertical-align:-1px"></i>${t}</span>`).join('')}
         <span style="white-space:nowrap;margin-right:12px">● jornada no Creare</span>${temPonto ? '<span style="white-space:nowrap;margin-right:12px">P ponto no Control iD</span>' : ''}<span style="white-space:nowrap;margin-right:12px"><i style="display:inline-block;width:11px;height:11px;border:2px solid #EB5757;border-radius:3px;margin-right:5px;vertical-align:-1px"></i>divergência</span></p>
@@ -95,9 +98,13 @@ rota('/operacao/escala', async tela => {
           ${dias.map(d => { const c = cel(m, d), jj = d <= hoje ? jorDe(m.nome, d) : [], fol = c?.status === 'F' && jj.length, sem = c && ['T', 'COB'].includes(c.status) && !jj.length && d < hoje;
             const [cor] = c ? ES_COR[c.status] : ['transparent'];
             return `<td class="num" title="${c ? ES_COR[c.status][1] + (c.status === 'COB' ? ' ' + c.frota : '') : 'sem escala'}${jj.length ? ' · jornada ' + jj.map(j => jcH(j.trab)).join(', ') : ''}" style="padding:2px"><div style="background:${cor};color:${c?.status === 'F' || !c ? '#33454F' : '#fff'};border-radius:4px;font-size:11px;font-weight:700;line-height:20px;${fol || sem ? 'outline:2px solid #EB5757;outline-offset:-2px' : ''}">${c ? (c.status === 'COB' ? (c.frota || '').replace('VER-', '') : c.status) : ''}${jj.length ? '<span style="font-size:9px"> ●</span>' : ''}${d <= hoje && pontoDe(m.nome, d) ? '<span style="font-size:9px"> P</span>' : ''}</div></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Sem escala no período.</div>'}</div>
-    <div class="cartao"><h2>Divergências (${div.length})</h2>${div.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data</th><th>Motorista</th><th>Divergência</th><th>Detalhe</th></tr></thead><tbody>
-      ${div.map(x => `<tr><td class="nowrap">${dataBR(x.d)}</td><td>${esc(x.m)}</td><td><span class="tag ${x.g === 'crit' ? 'vermelho' : x.g === 'alto' ? 'amarelo' : ''}">${x.tipo}</span></td><td class="muted">${esc(x.det)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma divergência no período.</div>'}
+    ${div.length ? (() => { const tipos = [...new Set(div.map(x => x.tipo))], nomes = [...new Set(div.map(x => x.m))].sort((a, b) => a.localeCompare(b));
+      return `<div class="cartao"><h2>Resumo por motorista</h2><div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Motorista</th>${tipos.map(t => `<th class="num">${t}</th>`).join('')}</tr></thead><tbody>
+        ${nomes.map(nm => `<tr><td class="nowrap"><b>${esc(nm)}</b></td>${tipos.map(t => { const q = div.filter(x => x.m === nm && x.tipo === t).length; return `<td class="num">${q || '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`; })() : ''}
+    <div class="cartao"><h2>Divergências (${div.length})</h2>${div.length ? `<div class="filtros" style="margin:0 0 8px"><select id="es-tipo"><option value="">Todos os tipos</option>${[...new Set(div.map(x => x.tipo))].map(t => `<option>${t}</option>`).join('')}</select></div><div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data</th><th>Motorista</th><th>Divergência</th><th>Detalhe</th></tr></thead><tbody>
+      ${div.map(x => `<tr data-tipo="${esc(x.tipo)}"><td class="nowrap">${dataBR(x.d)}</td><td>${esc(x.m)}</td><td><span class="tag ${x.g === 'crit' ? 'vermelho' : x.g === 'alto' ? 'amarelo' : ''}">${x.tipo}</span></td><td class="muted">${esc(x.det)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma divergência no período.</div>'}
       <p class="muted">Ponto × Creare: diferença acima de 30 min no início ou no fim. A jornada conta no dia em que começou. Nomes com grafia diferente entre a planilha e o Creare (ex.: Souza × Sousa) são reconhecidos pelo primeiro e último nome.</p></div></div>`;
+  $('#es-tipo')?.addEventListener('change', e => $$('#tela tr[data-tipo]').forEach(tr => { tr.style.display = !e.target.value || tr.dataset.tipo === e.target.value ? '' : 'none'; }));
   $('#es-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/operacao/escala?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
   $('#es-imp')?.addEventListener('click', async () => {
     const r = await modal(`<form><h2>Importar a escala</h2><p class="muted">Use a planilha da operação ("Escala Motoristas Verbo"). O sistema lê a aba <b>Escala</b> (T, F, ADM e a frota que o folguista cobre) e o horário da aba <b>Cadastro</b>. Dias que já estão no sistema são atualizados; nada é apagado.</p>
