@@ -43,8 +43,9 @@ rota('/operacao/escala', async tela => {
   if (!document.getElementById('es-css')) document.head.insertAdjacentHTML('beforeend', `<style id="es-css">.es-leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:#33454F;margin:-2px 0 12px}.es-leg span{display:inline-flex;align-items:center;gap:6px}
     .es-q{display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid rgba(0,0,0,.08)}.es-ok{color:#1E8E57;font-size:15px;line-height:1}.es-x{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#EB5757;color:#fff;font-size:12px;line-height:1}
     .es-grade td.es-c{padding:3px 2px;cursor:pointer;min-width:42px}.es-d{height:30px;border-radius:6px;display:flex;align-items:center;justify-content:center}.es-grade td.es-c:hover .es-d{box-shadow:0 0 0 2px #0B8457 inset}.es-grade th.fds{background:#F6F8F9}.es-x.es-a{background:#E2B93B}</style>`);
-  const P = estado.params, hoje = hojeISO(), pm = hoje.slice(0, 8) + '01', ultimo = somaDias(somaDias(pm, 32).slice(0, 8) + '01', -1);
-  const ini = P.get('de') || pm, fimR = P.get('ate') || ultimo;
+  // período padrão = competência do fechamento do RH (dia 21 a dia 20)
+  const P = estado.params, hoje = hojeISO(), c21 = +hoje.slice(8) >= 21 ? hoje.slice(0, 8) + '21' : somaDias(hoje.slice(0, 8) + '01', -1).slice(0, 8) + '21', c20 = somaDias(c21, 32).slice(0, 8) + '20';
+  const ini = P.get('de') || c21, fimR = P.get('ate') || c20;
   const ed = tem('administrador', 'operacao', 'rh', 'dp');
   // a mesma tela é o "Controle de jornada" do RH (conciliação) e a "Escala dos motoristas" da operação
   const RH = /^#\/rh\//.test(location.hash), base = RH ? '#/rh/controle-jornada' : '#/operacao/escala';

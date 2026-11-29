@@ -141,7 +141,8 @@ rota('/operacao/jornadas/creare', async tela => {
     @keyframes jcPisca{0%,100%{background:#FDE7E7}50%{background:#fff}} tr.jc-pend>td{animation:jcPisca 1s steps(1) infinite}
     .jc-faixa{margin:0 0 12px;padding:10px 14px;border-radius:10px;color:#fff;font-weight:700;letter-spacing:.3px;animation:moPisca 1s steps(1) infinite;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
     .jc-t{width:100%;border-collapse:collapse;font-size:13px;color:#EAF2EE;margin-top:8px}.jc-t thead tr,.jc-t th{background:transparent!important}.jc-t th{color:#DDA936;font-size:11px;text-align:left;padding:5px;letter-spacing:.5px}.jc-t td{padding:6px 5px;border-top:1px solid rgba(255,255,255,.1);vertical-align:top}</style>`);
-  const P = estado.params, hoje = hojeISO(), ini = P.get('de') || P.get('ini') || somaDias(hoje, -6), fim = P.get('ate') || P.get('fim') || hoje, mot = P.get('mot') || '', soAl = P.get('alertas') === '1';
+  const P = estado.params, hoje = hojeISO(), rhC = /^#\/rh\//.test(location.hash), c21 = +hoje.slice(8) >= 21 ? hoje.slice(0, 8) + '21' : somaDias(hoje.slice(0, 8) + '01', -1).slice(0, 8) + '21',
+    ini = P.get('de') || P.get('ini') || (rhC ? c21 : somaDias(hoje, -6)), fim = P.get('ate') || P.get('fim') || hoje, mot = P.get('mot') || '', soAl = P.get('alertas') === '1';
   const ed = tem('administrador', 'operacao');
   // dentro do RH (Controle de jornada) a tela fica no RH: sem as abas dos painéis e sem levar para outro menu
   const RH = /^#\/rh\//.test(location.hash), base = RH ? '#/rh/controle-jornada?aba=creare&' : '#/operacao/jornadas/creare?';
