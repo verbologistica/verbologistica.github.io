@@ -143,6 +143,8 @@ rota('/operacao/jornadas/creare', async tela => {
     .jc-t{width:100%;border-collapse:collapse;font-size:13px;color:#EAF2EE;margin-top:8px}.jc-t thead tr,.jc-t th{background:transparent!important}.jc-t th{color:#DDA936;font-size:11px;text-align:left;padding:5px;letter-spacing:.5px}.jc-t td{padding:6px 5px;border-top:1px solid rgba(255,255,255,.1);vertical-align:top}</style>`);
   const P = estado.params, hoje = hojeISO(), ini = P.get('de') || P.get('ini') || somaDias(hoje, -6), fim = P.get('ate') || P.get('fim') || hoje, mot = P.get('mot') || '', soAl = P.get('alertas') === '1';
   const ed = tem('administrador', 'operacao');
+  // dentro do RH (Controle de jornada) a tela fica no RH: sem as abas dos painéis e sem levar para outro menu
+  const RH = /^#\/rh\//.test(location.hash), base = RH ? '#/rh/controle-jornada?aba=creare&' : '#/operacao/jornadas/creare?';
   let D, cols;
   try { [D, cols] = await Promise.all([jcCarregar(ini, fim), api.listar('v_colaboradores_basico', 'select=id,nome,cargo&order=nome').catch(() => [])]); } catch (err) { falha(err); return; }
   if (D == null) { tela.innerHTML = '<div class="cartao vazio">Sem permissão para ver o controle de jornada.</div>'; return; }
@@ -162,12 +164,12 @@ rota('/operacao/jornadas/creare', async tela => {
   const nomeArq = `Controle de jornada ${dataBR(ini).replace(/\//g, '-')} a ${dataBR(fim).replace(/\//g, '-')}`;
   tela.innerHTML = `<div class="pl-wrap">
     <div class="topo"><div><h1>Controle de jornada</h1><p class="sub">Montado dos apontamentos dos motoristas no Creare. Jornada acima de 12h exige justificativa e ação tomada da torre.</p></div>
-      <div class="acoes"><button class="btn" data-jexp="png">Imagem (PNG)</button><button class="btn" data-jexp="pdf">PDF</button><a class="btn" href="#/operacao/jornadas/km">Km por motorista</a><a class="btn" href="#/operacao/jornadas">Registro manual</a></div></div>
+      <div class="acoes"><button class="btn" data-jexp="png">Imagem (PNG)</button><button class="btn" data-jexp="pdf">PDF</button>${RH ? '' : '<a class="btn" href="#/operacao/jornadas/km">Km por motorista</a><a class="btn" href="#/operacao/jornadas">Registro manual</a>'}</div></div>
     <form class="filtros pl-barra" id="jc-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label>
       <select name="mot"><option value="">Todos os motoristas</option>${nomes.map(n => `<option ${n === mot ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
       <label class="check"><input type="checkbox" name="alertas" ${soAl ? 'checked' : ''}> Só com alerta</label><button class="btn prim">Ver</button>
       <button type="button" class="btn" data-per="1">Ontem</button><button type="button" class="btn" data-per="7">Últimos 7 dias</button></form>
-    ${typeof plAbas === 'function' ? plAbas('jornada') : ''}
+    ${RH ? (typeof rhJornadaAbas === 'function' ? rhJornadaAbas('creare') : '') : typeof plAbas === 'function' ? plAbas('jornada') : ''}
     ${pend.length ? `<div class="jc-faixa">⚠ ${pend.length === 1 ? '1 jornada acima de 12h sem justificativa' : pend.length + ' jornadas acima de 12h sem justificativa'} da torre: ${pend.map(j => `${esc(j.nome)} (${jcH(j.trab)})`).join(' · ')}${ed ? ' — clique em "Justificar" na tabela.' : ''} Os painéis só podem ser exportados depois das justificativas.</div>` : ''}
     <div id="jc-exp"><div class="pl-painel">
       <div class="pl-topo" style="margin-bottom:14px"><img src="logo.png" alt="Verbo"><div class="pl-tit"><h1>CONTROLE DE <b>JORNADA</b></h1><p>CREARE · APONTAMENTOS DOS MOTORISTAS</p></div><div class="pl-hora"><small>PERÍODO</small>${dataBR(ini)} a ${dataBR(fim)}</div></div>
@@ -207,7 +209,7 @@ rota('/operacao/jornadas/creare', async tela => {
       <li>Referências: Lei 13.103/2015 e CLT art. 235-C. Confirmar com o jurídico, inclusive o que o acordo coletivo permite.</li></ul>
       <p class="muted" style="margin-top:8px">${Object.entries(JC.COR).map(([k, c]) => `<span style="white-space:nowrap;margin-right:10px"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-right:4px"></i>${JC.NOME[k]}</span>`).join('')}</p></div></div>`;
   if (pend.length && typeof moBip === 'function') moBip();
-  const f = $('#jc-f', tela), ir = d => { location.hash = '#/operacao/jornadas/creare?' + new URLSearchParams({ de: d.de, ate: d.ate, ...(d.mot ? { mot: d.mot } : {}), ...(d.alertas ? { alertas: '1' } : {}) }); };
+  const f = $('#jc-f', tela), ir = d => { location.hash = base + new URLSearchParams({ de: d.de, ate: d.ate, ...(d.mot ? { mot: d.mot } : {}), ...(d.alertas ? { alertas: '1' } : {}) }); };
   f.onsubmit = e => { e.preventDefault(); ir(formDados(f)); };
   $$('[data-per]', tela).forEach(b => b.onclick = () => { const n = +b.dataset.per; ir({ ...formDados(f), de: somaDias(hoje, -n + (n === 1 ? 0 : 1)), ate: n === 1 ? somaDias(hoje, -1) : hoje }); });
   $$('[data-jt]', tela).forEach(b => b.onclick = async e => { e.stopPropagation(); const j = ls[+b.dataset.jt]; if (await jcJustificar(j, jcTrat(j, trats))) navegar(); });

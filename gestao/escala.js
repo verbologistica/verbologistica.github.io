@@ -81,7 +81,7 @@ rota('/operacao/escala', async tela => {
   const diaSem = d => ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][new Date(d + 'T12:00:00').getDay()];
   tela.innerHTML = `<div class="pl-wrap">
     <div class="topo"><div><h1>${RH ? 'Controle de jornada' : 'Escala dos motoristas'}</h1><p class="sub">${RH ? 'Conciliação de cada motorista, dia a dia: escala da operação × jornada apontada no Creare × ponto do Control iD (RHiD).' : 'Escala da operação cruzada com a jornada apontada no Creare e o ponto do Control iD (RHiD).'}</p></div>
-      <div class="acoes">${ed ? '<button class="btn prim" id="es-imp">Importar planilha da escala</button>' : ''}<a class="btn" href="#/operacao/jornadas/creare">Jornadas no Creare</a></div></div>
+      <div class="acoes">${ed ? '<button class="btn prim" id="es-imp">Importar planilha da escala</button>' : ''}${RH ? '' : '<a class="btn" href="#/operacao/jornadas/creare">Jornadas no Creare</a>'}</div></div>${RH ? rhJornadaAbas('conciliacao') : ''}
     <form class="filtros pl-barra" id="es-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fimR}"></label><button class="btn prim">Ver</button></form>
     ${es.length ? '' : '<div class="cartao" style="border-left:4px solid #E2B93B"><b>Nenhuma escala no período.</b> <span class="muted">Importe a planilha da operação (aba "Escala").</span></div>'}
     <div class="pl-painel">
@@ -125,7 +125,9 @@ rota('/operacao/escala', async tela => {
 // menu: "Escala dos motoristas" logo abaixo de "Painéis"
 { const i = MENU.findIndex(m => m[1] === '#/operacao/painel'); if (i >= 0 && !MENU.some(m => m[1] === '#/operacao/escala')) MENU.splice(i + 1, 0, ['Escala dos motoristas', '#/operacao/escala', [...MENU[i][2], 'rh', 'dp'], MENU[i][3], null, true]); }
 // RH › Controle de jornada (conciliação escala × Creare × ponto): RH/DP, torre (operação), diretoria e administrador
-rota('/rh/controle-jornada', tela => ROTAS['/operacao/escala'](tela));
+// abas do Controle de jornada do RH: as duas visões ficam no mesmo menu (os dados são os mesmos do painel)
+function rhJornadaAbas(at) { return `<div class="abas" style="margin:0 0 12px"><a href="#/rh/controle-jornada" class="${at === 'conciliacao' ? 'ativa' : ''}">Conciliação (escala × Creare × ponto)</a><a href="#/rh/controle-jornada?aba=creare" class="${at === 'creare' ? 'ativa' : ''}">Jornadas no Creare</a></div>`; }
+rota('/rh/controle-jornada', tela => (estado.params.get('aba') === 'creare' ? ROTAS['/operacao/jornadas/creare'] : ROTAS['/operacao/escala'])(tela));
 { const j = MENU.findIndex(m => m[1] === '#/operacao/jornadas/creare' && m[0] === 'Controle de jornada'); if (j >= 0) MENU.splice(j, 1);
   const i = MENU.findIndex(m => m[1] === '#/rh/colaboradores');
   if (i >= 0 && !MENU.some(m => m[1] === '#/rh/controle-jornada')) MENU.splice(i + 1, 0, ['Controle de jornada', '#/rh/controle-jornada', ['administrador', 'rh', 'dp', 'operacao', 'diretoria'], MENU[i][3], null, true]); }
