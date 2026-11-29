@@ -92,11 +92,12 @@ rota('/operacao/escala', async tela => {
   eqs.forEach(q => { q.fixos.forEach((m, i) => { m.papel = `Fixo ${q.fixos.length > 1 ? i + 1 : ''}${m.horario ? ' · ' + m.horario : ' · horário não informado'}`.replace('Fixo  ·', 'Fixo ·'); m.eq = q; });
     q.folg.forEach(m => { m.papel = `Folguista · cobre ${q.fixos.map(f => f.nome.split(' ')[0]).join(' e ') || 'a equipe'}`; m.eq = q; }); });
   eqs.sort((a, b) => String(a.trinca || 'zz').localeCompare(String(b.trinca || 'zz')) || a.frota.localeCompare(b.frota));
-  const ES_K = { extra: '#D9C8FF', falta: '#F8C9C9', manual: '#FBE3A6' }, ES_KN = { extra: 'Extra: trabalhou na folga', falta: 'Falta: escalado, sem ponto e sem jornada no Creare', manual: 'Alteração manual no RHiD (marcação incluída/ajustada)' };
+  const ES_K = { extra: '#D9C8FF', falta: '#F8C9C9', manual: '#FBE3A6' }, ES_KN = { extra: 'Extra: trabalhou na folga', falta: 'Falta: escalado, sem ponto e sem jornada no Creare', manual: 'Alteração no RHiD (marcação incluída/ajustada ou folga no RHiD em dia de trabalho na planilha)' };
   const esCel = (m, d) => { const c = cel(m, d); if (d > hoje) return { c };
     const jj = jorDe(m.nome, d), p = pontoDe(m.nome, d), dv = div.filter(x => x.m === m.nome && x.d === d), trab = c && ['T', 'COB', 'ADM'].includes(c.status);
     let k = null;
     if (c?.status === 'F' && (jj.length || p)) k = 'extra';
+    else if (trab && !jj.length && !p && pt.some(r => r.data === d && r.folga && esMesmo(r.pessoa, m.nome))) k = 'manual';
     else if (trab && d < hoje && !jj.length && !p && temPonto) k = 'falta';
     else if (p && p.marcacoes.some(x => x.o && x.o !== 'O')) k = 'manual';
     const cobre = c?.status === 'COB' && m.eq ? m.eq.fixos.filter(f => cel(f, d)?.status === 'F').map(f => f.nome.split(' ')[0]).join(' + ') : '';
@@ -120,7 +121,7 @@ rota('/operacao/escala', async tela => {
         ${temPonto ? card('#C5A3FF', 'relogio', 'Ponto × Creare', div.filter(x => x.p && x.tipo !== 'Marcação incluída no RHiD').length, `${n('Fim: ponto × Creare')} fim divergente · ${n('Jornada sem ponto')} sem ponto · ${n('Ponto em dia de folga')} na folga`) : ''}</div></div>
     <div class="cartao" style="margin-top:12px"><h2>Escala do período · por equipe</h2>
       <div class="es-leg"><span><i class="es-q" style="background:#DDF3E7"></i>Trabalho</span><span><i class="es-q" style="background:#F1F3F5"></i>Folga</span>
-        <span><i class="es-q" style="background:#D9C8FF"></i>Extra (trabalhou na folga)</span><span><i class="es-q" style="background:#F8C9C9"></i>Falta (escalado, sem ponto${temPonto ? '' : ''} e sem Creare)</span><span><i class="es-q" style="background:#FBE3A6"></i>Alteração manual no RHiD</span>
+        <span><i class="es-q" style="background:#D9C8FF"></i>Extra (trabalhou na folga)</span><span><i class="es-q" style="background:#F8C9C9"></i>Falta (escalado, sem ponto${temPonto ? '' : ''} e sem Creare)</span><span><i class="es-q" style="background:#FBE3A6"></i>Alteração no RHiD (marcação ajustada ou escala diferente)</span>
         <span><b class="es-ok">✓</b> escala, Creare${temPonto ? ' e ponto' : ''} conferem</span><span><i class="es-pt"></i> outra divergência (início/fim, sem ponto…)</span><span class="muted">No folguista aparece quem ele cobre. Clique no dia para ver o detalhe.</span></div>
       ${eqs.length ? `<div class="tabela-wrap"><table class="tabela compacta es-grade"><thead><tr><th style="min-width:230px">Equipe / motorista</th>${dias.map(d => { const w = new Date(d + 'T12:00:00').getDay(); return `<th class="num${w === 0 || w === 6 ? ' fds' : ''}" style="${d === hoje ? 'background:#FFF1C9;' : ''}">${d.slice(8)}/${d.slice(5, 7)}<div class="muted" style="font-weight:400">${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][w]}</div></th>`; }).join('')}</tr></thead><tbody>
         ${eqs.map(q => `<tr class="es-eq"><td colspan="${dias.length + 1}"><b>Equipe ${esc(q.trinca || '—')} · ${esc(q.frota)}</b> <span class="muted">${q.fixos.length} fixo(s) · ${q.folg.length ? q.folg.length + ' folguista' : '<span style="color:#C0392B">sem folguista</span>'}</span></td></tr>
