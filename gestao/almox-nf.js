@@ -32,12 +32,14 @@ async function nfLerDocs(entidade, id) {
   }
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  let nfse = null;
   const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+([^\s\d,]{1,5})\s+([\d.]+,\d+)\s+([\d.]+,\d+)\s+([\d.]+,\d+)(?:\s+([\d.]+,\d+))?/;
   for (const a of an.filter(x => /pdf/i.test(x.tipo_mime))) {
     const doc = await pdfjsLib.getDocument({ data: await (await blobAnexo(a)).arrayBuffer() }).promise; let t = '';
     for (let p = 1; p <= Math.min(doc.numPages, 6); p++) { const c = await (await doc.getPage(p)).getTextContent(), L = {};
       c.items.forEach(i => { const y = Math.round(i.transform[5]); (L[y] = L[y] || []).push([i.transform[4], i.str]); });
       t += Object.keys(L).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a[0] - b[0]).map(x => x[1]).join(' ').replace(/\s+/g, ' ').trim()).join('\n') + '\n'; }
+    if (/DANFSe|Documento Auxiliar da NFS-e|NOTA FISCAL DE SERVI[ÇC]OS? ELETR/i.test(t)) { nfse = nfse || { leitura: 'nfs-e', servico: true, nf: (t.match(/N[ÚU]MERO DA NFS-e\s+(\d+)/i) || [])[1] || null }; continue; }
     if (!/DANFE|DOCUMENTO AUXILIAR DA NOTA/i.test(t)) continue;
     const it = [], Ls = t.split('\n');
     Ls.forEach((l, k) => { const m = l.match(re); if (!m) return; let q = num(m[7]), vu = num(m[8]), vt = num(m[9]);
@@ -45,7 +47,7 @@ async function nfLerDocs(entidade, id) {
       it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || Ls[k - 1] || '').trim(), ncm: m[3], unidade: m[6], quantidade: q, valor_unitario: vu, valor_total: vt }); });
     if (it.length) { const ch = (t.replace(/[ .\-\/]/g, '').match(/(?<!\d)(\d{44})(?!\d)/) || [])[1]; return { leitura: 'pdf', chave: ch || null, itens: it }; }
   }
-  return null;
+  return nfse;
 }
 
 // destino sugerido pela conta do pedido/título: peças, pneus e EPI → estoque; máquinas e móveis → patrimônio; escritório, limpeza e predial → consumo
@@ -56,11 +58,14 @@ async function nfLerLote(entradas, contas, prog) {
     try { const r = await nfLerDocs(e.faturamento_id ? 'faturamento' : 'titulo', e.faturamento_id || e.titulo_id);
       if (!r) { out.semTexto.push(e._nome); continue; }
       const d = nfDestConta(contas[e.pedidos?.conta_id || e.titulos?.conta_id]);
-      await api.inserir('almox_nf_entrada_itens', r.itens.map(i => ({ entrada_id: e.id, linha: i.linha, codigo_fornecedor: i.codigo_fornecedor || null, descricao_nf: i.descricao_nf || '(sem descrição)', ncm: i.ncm || null, unidade: i.unidade || null, quantidade: i.quantidade, valor_unitario: i.valor_unitario, valor_total: i.valor_total, destino: d })));
+      const ls = nfLinhasDe(r, e, d); await api.inserir('almox_nf_entrada_itens', ls);
       await api.alterar('almox_nf_entradas', `id=eq.${e.id}`, { leitura: r.leitura, ...(r.chave ? { nf_chave: r.chave } : {}), ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
-      out.lidas++; out.linhas += r.itens.length; } catch (err) { out.semTexto.push(e._nome + ' (' + (err.message || err) + ')'); } }
+      out.lidas++; out.linhas += ls.length; } catch (err) { out.semTexto.push(e._nome + ' (' + (err.message || err) + ')'); } }
   return out;
 }
+
+const nfLinhasDe = (r, e, dest) => r.servico ? [{ entrada_id: e.id, linha: 1, descricao_nf: 'Serviço conforme NFS-e ' + (r.nf || e.nf_numero || ''), quantidade: 1, unidade: 'SV', valor_unitario: +e.valor_nf || null, valor_total: +e.valor_nf || null, destino: 'servico', codigo_fornecedor: null, ncm: null }]
+  : r.itens.map(i => ({ entrada_id: e.id, linha: i.linha, codigo_fornecedor: i.codigo_fornecedor || null, descricao_nf: i.descricao_nf || '(sem descrição)', ncm: i.ncm || null, unidade: i.unidade || null, quantidade: i.quantidade, valor_unitario: i.valor_unitario, valor_total: i.valor_total, destino: dest }));
 
 rota('/almox/notas', async tela => {
   nfCss(); if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
@@ -101,7 +106,7 @@ rota('/almox/notas', async tela => {
   const bt = $('#nf-lote'), bl = $('#nf-ler-lote'), sel = () => $$('[data-sel]:checked', tela).map(c => c.dataset.sel);
   const temIt = id => I.some(i => i.entrada_id === id), pend = id => I.some(i => i.entrada_id === id && i.destino === 'pendente');
   const atual = () => { const s = sel(), n = s.filter(id => temIt(id) && !pend(id)).length, l = s.filter(id => !temIt(id)).length;
-    bt.disabled = !n; bt.textContent = n ? `Confirmar ${n} nota(s)` : 'Confirmar selecionadas'; bl.disabled = !l; bl.textContent = l ? `Ler itens de ${l} nota(s)` : 'Ler itens'; };
+    bt.disabled = !s.length; bt.textContent = s.length ? `Confirmar ${s.length} nota(s)` : 'Confirmar selecionadas'; bl.disabled = !l; bl.textContent = l ? `Ler itens de ${l} nota(s)` : 'Ler itens'; };
   bl.onclick = async () => { const ids = sel().filter(id => !temIt(id)); bl.disabled = bt.disabled = true;
     const PC = await api.listar('plano_contas', 'select=id,nome'), contas = Object.fromEntries(PC.map(p => [p.id, p.nome]));
     const es = E.filter(e => ids.includes(e.id)).map(e => ({ ...e, _nome: (e.pedido_faturamentos?.numero || e.titulos?.numero || '') + ' · ' + forn(e.fornecedor_id) }));
@@ -113,11 +118,27 @@ rota('/almox/notas', async tela => {
   $$('[data-sel]', tela).forEach(c => c.onchange = atual);
   $('#nf-todas').onchange = ev => { $$('[data-sel]:not(:disabled)', tela).forEach(c => { c.checked = ev.target.checked; }); atual(); };
   bt.onclick = async () => {
-    const todasSel = sel(), ids = todasSel.filter(id => temIt(id) && !pend(id)), fora = todasSel.length - ids.length, li = I.filter(i => ids.includes(i.entrada_id));
+    const todasSel = sel(), cPend = todasSel.filter(id => temIt(id) && pend(id)), cSem = todasSel.filter(id => !temIt(id));
+    const nm = id => { const e = E.find(x => x.id === id); return (e.pedido_faturamentos?.numero || e.titulos?.numero || '') + ' · ' + (e.pedido_faturamentos?.tipo_documento || 'NF') + ' ' + (e.nf_numero || '') + ' · ' + forn(e.fornecedor_id); };
+    if (cPend.length || cSem.length) {
+      const op = (n, ops) => `<select name="${n}">${ops.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+      const rr = await modal(`<form><h2>Antes de confirmar</h2>
+        ${cPend.length ? `<p><b>${cPend.length}</b> nota(s) têm linhas "A classificar": ${cPend.map(id => esc(nm(id))).join('; ')}.</p><label class="campo largo">Essas linhas são ${op('pend', [['estoque', 'Estoque'], ['consumo', 'Consumo direto'], ['servico', 'Serviço'], ['patrimonio', 'Patrimônio / ferramental'], ['', 'Deixar essas notas de fora (vou conferir uma a uma)']])}</label>` : ''}
+        ${cSem.length ? `<p><b>${cSem.length}</b> nota(s) estão sem itens (clique antes em "Ler itens"; se for foto ou escaneado, abra a nota): ${cSem.map(id => esc(nm(id))).join('; ')}.</p><label class="campo largo">Essas notas ${op('sem', [['', 'Deixar de fora'], ['servico', 'São de serviço: lançar uma linha de serviço com o valor da nota']])}</label>` : ''}
+        <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Continuar</button></div></form>`);
+      if (!rr) return;
+      try {
+        if (cPend.length && rr.pend) await api.alterar('almox_nf_entrada_itens', `entrada_id=in.(${cPend.join(',')})&ativo=is.true&destino=eq.pendente`, { destino: rr.pend, atualizado_em: new Date().toISOString() });
+        if (cSem.length && rr.sem === 'servico') await api.inserir('almox_nf_entrada_itens', cSem.map(id => { const e = E.find(x => x.id === id); return { entrada_id: id, linha: 1, descricao_nf: 'Serviço conforme ' + (e.pedido_faturamentos?.tipo_documento || 'nota') + ' ' + (e.nf_numero || ''), quantidade: 1, unidade: 'SV', valor_unitario: +e.valor_nf || null, valor_total: +e.valor_nf || null, destino: 'servico', codigo_fornecedor: null, ncm: null }; }));
+        I = await api.listar('almox_nf_entrada_itens', 'ativo=is.true&select=entrada_id,destino,valor_total&limit=10000');
+      } catch (err) { return falha(err); }
+    }
+    const ids = todasSel.filter(id => temIt(id) && !pend(id)), fora = todasSel.length - ids.length, li = I.filter(i => ids.includes(i.entrada_id));
+    if (!ids.length) return aviso('Nenhuma nota pronta para confirmar.');
     const est = li.filter(i => i.destino === 'estoque'), pat = li.filter(i => i.destino === 'patrimonio'), vEst = est.reduce((t, i) => t + (+i.valor_total || 0), 0);
     const r = await modal(`<form><h2>Confirmar ${ids.length} nota(s)</h2>
       <p><b>${est.length}</b> linha(s) entram no estoque (${brl(vEst)})${pat.length ? `, <b>${pat.length}</b> viram bens no Patrimônio` : ''}, com a data de emissão de cada nota. ${li.length - est.length - pat.length} linha(s) de consumo direto ou serviço só ficam registradas. O recebimento dos pedidos dessas notas também é registrado.</p>
-      ${fora ? `<p class="muted">${fora} nota(s) marcada(s) ficam de fora: sem itens ou com linha "A classificar".</p>` : ''}
+      ${fora ? `<p class="muted">${fora} nota(s) ficam de fora (sem itens ou com linha "A classificar").</p>` : ''}
       <p class="muted">Itens ainda sem cadastro no almoxarifado são cadastrados com a descrição da nota (categoria sugerida: EPI, uniforme, material de segurança, óleos, pneus ou peças) — dá para ajustar depois em Itens e estoque. Notas confirmadas não podem ser alteradas aqui.</p>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Confirmar ${ids.length} nota(s)</button></div></form>`);
     if (!r) return;
@@ -134,7 +155,7 @@ rota('/almox/notas/ver', async tela => {
   const id = estado.params.get('id'), adm = tem('administrador');
   let e, L, its, os, F;
   try { [[e], L, its, os, F] = await Promise.all([
-    api.listar('almox_nf_entradas', `id=eq.${id}&select=*,pedidos(numero),pedido_faturamentos(numero,tipo_documento,numero_documento,valor),titulos(numero,descricao)`),
+    api.listar('almox_nf_entradas', `id=eq.${id}&select=*,pedidos(numero,conta_id),pedido_faturamentos(numero,tipo_documento,numero_documento,valor),titulos(numero,descricao,conta_id)`),
     api.listar('almox_nf_entrada_itens', `entrada_id=eq.${id}&order=linha,criado_em`),
     itensAlmox(true), api.listar('manut_os', 'select=id,numero,status,equipamento_id,abertura:criado_em&order=criado_em.desc&limit=300').catch(() => []),
     cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social')]); } catch (err) { falha(err); return; }
@@ -200,9 +221,10 @@ rota('/almox/notas/ver', async tela => {
   $('#nf-ler')?.addEventListener('click', async ev => { ev.target.disabled = true; ev.target.textContent = 'Lendo…';
     try { const r = await nfLerDocs(ent[0], ent[1]);
       if (!r) { aviso('Não encontrei XML nem DANFE com texto nos anexos (foto ou PDF escaneado). Inclua as linhas manualmente.'); return recarregar(); }
-      await api.inserir('almox_nf_entrada_itens', r.itens.map(i => ({ entrada_id: id, linha: i.linha, codigo_fornecedor: i.codigo_fornecedor || null, descricao_nf: i.descricao_nf || '(sem descrição)', ncm: i.ncm || null, unidade: i.unidade || null, quantidade: i.quantidade, valor_unitario: i.valor_unitario, valor_total: i.valor_total, destino: 'pendente' })));
+      const pc = (await api.listar('plano_contas', `id=eq.${e.pedidos?.conta_id || e.titulos?.conta_id || '00000000-0000-0000-0000-000000000000'}&select=nome`))[0];
+      const ls = nfLinhasDe(r, e, nfDestConta(pc?.nome)); await api.inserir('almox_nf_entrada_itens', ls);
       await api.alterar('almox_nf_entradas', `id=eq.${id}`, { leitura: r.leitura, nf_chave: r.chave || e.nf_chave || null, ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
-      aviso(`${r.itens.length} linha(s) lidas do ${r.leitura.toUpperCase()}. Classifique o destino de cada uma.`); recarregar(); } catch (err) { falha(err); recarregar(); } });
+      aviso(r.servico ? 'Nota de serviço (NFS-e): lançada como uma linha de serviço com o valor da nota.' : `${ls.length} linha(s) lidas do ${r.leitura.toUpperCase()}, com destino sugerido pela conta. Confira e confirme.`); recarregar(); } catch (err) { falha(err); recarregar(); } });
   $('#nf-add').onclick = async () => {
     const r = await modal(`<form><h2>Linha que faltou na leitura</h2><div class="form">
       <label class="campo largo">Descrição como está na nota *<input name="descricao_nf" required></label>
