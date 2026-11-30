@@ -47,7 +47,8 @@ function nfGenerico(t) {
     const tk = l.split(/\s+/), nsI = []; tk.forEach((x, p) => { if (/^\d[\d.]*(,\d+)?$/.test(x) && !/^\d{8,}$/.test(x)) nsI.push([p, nfNum(x)]); });
     const r = nfTrio(nsI.map(x => x[1])); if (!r) return;
     const pQ = nsI[r[3]][0], pT = nsI[r[5]][0];
-    let desc = tk.filter((x, p) => !/^\d[\d.,/-]*$/.test(x) && !(p === pQ + 1 && /^[A-Za-zÇç]{1,4}$/.test(x)) && !/^(x|r\$|-|–|:)$/i.test(x)).join(' ').replace(/^[-–:·]+|[-–:·]+$/g, '').trim();
+    const antes = tk.slice(0, pQ).filter(x => /[A-Za-zÀ-ú]{3,}/.test(x)).length > 0;
+    let desc = tk.filter((x, p) => (!antes || p < pQ) && !/^\d[\d.,/-]*$/.test(x) && !(p === pQ + 1 && /^[A-Za-zÇç]{1,4}$/.test(x)) && !/^(x|r\$|-|–|:|\|+|[|\[\]{}()]+|[a-z]{1,2})$/.test(x) && !/^(r\$)$/i.test(x)).join(' ').replace(/[|\[\]{}]/g, ' ').replace(/\s+/g, ' ').replace(/^[-–:·\s]+|[-–:·\s]+$/g, '').trim();
     const unid = /^[A-Za-zÇç]{1,4}$/.test(tk[pQ + 1] || '') && !/^x$/i.test(tk[pQ + 1]) ? tk[pQ + 1].toUpperCase() : 'UN';
     if (desc.replace(/[^A-Za-zÀ-ú]/g, '').length < 3) { for (let j = k - 1; j >= 0 && j >= k - 4; j--) { const c = Ls[j]; if (c && c.replace(/[^A-Za-zÀ-ú]/g, '').length >= 3 && !CAB.test(c) && !LIXO.test(c) && !nfTrio((c.match(/\d[\d.]*(,\d+)?/g) || []).map(nfNum))) { desc = c; break; } } }
     if (!desc || desc.replace(/[^A-Za-zÀ-ú]/g, '').length < 3) return;
@@ -58,9 +59,11 @@ function nfGenerico(t) {
 }
 async function nfOcr(blob, giro) {
   if (typeof Tesseract === 'undefined') await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js');
-  let src = blob;
-  if (giro) { const bm = await createImageBitmap(blob), c = document.createElement('canvas'), r = giro % 180 !== 0; c.width = r ? bm.height : bm.width; c.height = r ? bm.width : bm.height;
-    const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(giro * Math.PI / 180); g.drawImage(bm, -bm.width / 2, -bm.height / 2); src = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)); }
+  // foto ampliada (~2600 px de largura), em tons de cinza e com mais contraste: o OCR lê bem melhor as letras miúdas do DANFE
+  const bm = await createImageBitmap(blob), r = (giro || 0) % 180 !== 0, w0 = r ? bm.height : bm.width, h0 = r ? bm.width : bm.height, k = Math.min(3, 2600 / w0);
+  const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.6)'; g.translate(c.width / 2, c.height / 2); g.rotate((giro || 0) * Math.PI / 180); g.scale(k, k); g.drawImage(bm, -bm.width / 2, -bm.height / 2);
+  const src = await new Promise(ok => c.toBlob(ok, 'image/png'));
   const { data } = await Tesseract.recognize(src, 'por'); return data.text || '';
 }
 async function nfLerDocs(entidade, id, prog) {
