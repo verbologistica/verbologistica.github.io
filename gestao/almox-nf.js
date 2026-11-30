@@ -1,0 +1,134 @@
+// Almoxarifado › Entrada por nota fiscal (v284)
+// Os itens de cada nota já faturada são lidos do documento anexado (XML, PDF ou foto) e ficam em rascunho.
+// A conferência (Ana / administrador) classifica cada linha — estoque, consumo direto ou serviço —, vincula ao item do cadastro
+// e, quando a peça já foi aplicada, informa a OS. Ao confirmar: entrada no estoque e saída na OS (lançamento retroativo).
+const NF_DEST = { pendente: ['A classificar', ''], estoque: ['Estoque', 'verde'], consumo: ['Consumo direto', 'azul'], servico: ['Serviço', 'cinza'] };
+const NF_ST = { rascunho: ['Em conferência', 'amarelo'], confirmada: ['Confirmada', 'verde'], sem_estoque: ['Sem entrada no estoque', 'cinza'] };
+const nfQ = v => (Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+const nfCss = () => { if (document.getElementById('nf-css')) return; document.head.insertAdjacentHTML('beforeend', `<style id="nf-css">
+  .nf-itens td{vertical-align:middle}.nf-itens select,.nf-itens input{font-size:13px;padding:5px 6px;max-width:100%}.nf-itens .nf-desc{min-width:240px}
+  .nf-itens tr.off td{opacity:.45;text-decoration:line-through}.nf-res{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:#33454F;margin:6px 0 10px}
+  .nf-res b{font-size:15px;color:#0E2A33}.nf-doc{display:flex;flex-wrap:wrap;gap:6px}.nf-hint{font-size:12px;color:#6B7B83;margin-top:2px}</style>`); };
+
+rota('/almox/notas', async tela => {
+  nfCss(); if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
+  document.body.classList.add('pl-largo'); if (typeof vgCardsCss === 'function') vgCardsCss();
+  const P = estado.params, st = P.get('status') || 'rascunho';
+  let E, I, F;
+  try { [E, I, F] = await Promise.all([
+    api.listar('almox_nf_entradas', 'select=*,pedidos(numero),pedido_faturamentos(numero,tipo_documento)&order=criado_em&limit=1000'),
+    api.listar('almox_nf_entrada_itens', 'ativo=is.true&select=entrada_id,destino,valor_total&limit=10000'),
+    cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social')]); } catch (err) { falha(err); return; }
+  const forn = id => { const f = F.find(x => x.id === id); return f ? (f.nome_fantasia || f.razao_social) : '—'; };
+  E.sort((a, b) => String(a.pedido_faturamentos?.numero).localeCompare(String(b.pedido_faturamentos?.numero)));
+  const cont = (e, d) => I.filter(i => i.entrada_id === e.id && i.destino === d).length;
+  const n = s => E.filter(e => e.status === s).length;
+  const lista = E.filter(e => st === 'todas' || e.status === st);
+  const card = (cor, ic, t, v, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${(typeof VG_IC !== 'undefined' && VG_IC[ic]) || ''}<span>${t}</span></h3><div class="pl-n">${v}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
+  const vEst = I.filter(i => i.destino === 'estoque' && E.find(e => e.id === i.entrada_id)?.status === 'rascunho').reduce((s, i) => s + (+i.valor_total || 0), 0);
+  tela.innerHTML = `<div class="pl-wrap">
+    <div class="topo"><div><h1>Entrada por nota fiscal</h1><p class="sub">Compras já faturadas: os itens vêm da própria nota anexada (não do pedido). Confira cada linha e confirme — a entrada no estoque e a baixa na OS são lançadas juntas.</p></div></div>
+    <div class="pl-l4" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px">
+      ${card('#E2B93B', 'ampulheta', 'Em conferência', n('rascunho'), `${brl(vEst)} em itens de estoque a lançar`)}
+      ${card('#1E8E57', 'relogio', 'Confirmadas', n('confirmada'), 'entrada lançada no estoque')}
+      ${card('#9AA5B1', 'alerta', 'Sem entrada no estoque', n('sem_estoque'), 'só serviço ou consumo direto')}</div>
+    <div class="abas" style="margin-bottom:10px">${[['rascunho', 'Em conferência'], ['confirmada', 'Confirmadas'], ['sem_estoque', 'Sem estoque'], ['todas', 'Todas']].map(([k, t]) => `<a class="aba${st === k ? ' ativa' : ''}" href="#/almox/notas?status=${k}">${t}</a>`).join('')}</div>
+    <div class="cartao">${lista.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Faturamento</th><th>Nota</th><th>Fornecedor</th><th>Pedido</th><th>Emissão</th><th class="num">Valor</th><th>Linhas</th><th>Lida de</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${lista.map(e => { const s = NF_ST[e.status] || [e.status, '']; return `<tr><td class="nowrap"><b>${esc(e.pedido_faturamentos?.numero || '—')}</b></td><td class="nowrap">${esc(e.pedido_faturamentos?.tipo_documento || 'NF')} ${esc(e.nf_numero || '—')}</td><td>${esc(forn(e.fornecedor_id))}</td><td class="nowrap">${esc(e.pedidos?.numero || '—')}</td>
+        <td class="nowrap">${e.data_emissao ? dataBR(e.data_emissao) : '—'}</td><td class="num nowrap">${brl(e.valor_nf)}</td>
+        <td class="nowrap">${['estoque', 'consumo', 'servico', 'pendente'].filter(d => cont(e, d)).map(d => `<span class="tag ${NF_DEST[d][1]}">${cont(e, d)} ${NF_DEST[d][0].toLowerCase()}</span>`).join(' ')}</td>
+        <td class="muted">${esc(e.leitura || '—')}</td><td><span class="tag ${s[1]}">${s[0]}</span></td><td><a class="btn peq${e.status === 'rascunho' ? ' prim' : ''}" href="#/almox/notas/ver?id=${e.id}">${e.status === 'rascunho' ? 'Conferir' : 'Ver'}</a></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma nota nesta situação.</div>'}</div></div>`;
+});
+
+rota('/almox/notas/ver', async tela => {
+  nfCss(); document.body.classList.add('pl-largo');
+  const id = estado.params.get('id'), adm = tem('administrador');
+  let e, L, its, os, F;
+  try { [[e], L, its, os, F] = await Promise.all([
+    api.listar('almox_nf_entradas', `id=eq.${id}&select=*,pedidos(numero),pedido_faturamentos(numero,tipo_documento,numero_documento,valor)`),
+    api.listar('almox_nf_entrada_itens', `entrada_id=eq.${id}&order=linha,criado_em`),
+    itensAlmox(true), api.listar('manut_os', 'select=id,numero,status,equipamento_id,abertura:criado_em&order=criado_em.desc&limit=300').catch(() => []),
+    cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social')]); } catch (err) { falha(err); return; }
+  if (!e) { tela.innerHTML = '<div class="cartao vazio">Nota não encontrada.</div>'; return; }
+  const edita = adm && e.status === 'rascunho', f = F.find(x => x.id === e.fornecedor_id), s = NF_ST[e.status] || [e.status, ''];
+  const ativos = L.filter(l => l.ativo), soma = d => ativos.filter(l => !d || l.destino === d).reduce((t, l) => t + (+l.valor_total || 0), 0);
+  const anexos = await htmlAnexos('faturamento', e.faturamento_id).catch(() => '');
+  const optItem = l => `<option value="">— escolha o item do cadastro —</option>${its.filter(i => i.ativo || i.id === l.almox_item_id).map(i => `<option value="${i.id}"${i.id === l.almox_item_id ? ' selected' : ''}>${esc((i.codigo ? i.codigo + ' · ' : '') + i.descricao)} (${esc(i.unidade)})</option>`).join('')}`;
+  const optOS = l => `<option value="">— não aplicada —</option>${os.filter(o => o.status !== 'cancelada' || o.id === l.os_id).map(o => `<option value="${o.id}"${o.id === l.os_id ? ' selected' : ''}>${esc(o.numero)} · ${esc(o.status)}</option>`).join('')}`;
+  const linha = l => { const it = its.find(i => i.id === l.almox_item_id), o = os.find(x => x.id === l.os_id);
+    return `<tr data-l="${l.id}" class="${l.ativo ? '' : 'off'}"><td class="num">${l.linha || ''}</td>
+      <td class="nf-desc"><b>${esc(l.descricao_nf)}</b><div class="nf-hint">${esc([l.codigo_fornecedor && 'cód. ' + l.codigo_fornecedor, l.ncm && 'NCM ' + l.ncm].filter(Boolean).join(' · '))}</div></td>
+      <td class="num nowrap">${nfQ(l.quantidade)} ${esc(l.unidade || '')}</td><td class="num nowrap">${l.valor_unitario == null ? '—' : brl(l.valor_unitario)}</td><td class="num nowrap">${l.valor_total == null ? '—' : brl(l.valor_total)}</td>
+      ${edita && l.ativo ? `<td><select data-c="destino">${Object.entries(NF_DEST).map(([k, v]) => `<option value="${k}"${k === l.destino ? ' selected' : ''}>${v[0]}</option>`).join('')}</select></td>
+        <td>${l.destino === 'estoque' ? `<select data-c="almox_item_id" style="min-width:220px">${optItem(l)}</select><div><button type="button" class="btn peq" data-novo>+ cadastrar item com esta descrição</button></div>` : '<span class="muted">—</span>'}</td>
+        <td>${l.destino === 'estoque' ? `<select data-c="os_id">${optOS(l)}</select>${l.os_id ? `<div class="nf-hint">qtd usada <input data-c="qtd_os" inputmode="decimal" value="${l.qtd_os ?? ''}" style="width:70px"></div>` : ''}` : '<span class="muted">—</span>'}</td>
+        <td><button type="button" class="btn peq" data-rem title="Linha lida errada: tirar da nota">✕</button></td>`
+      : `<td><span class="tag ${NF_DEST[l.destino]?.[1] || ''}">${NF_DEST[l.destino]?.[0] || l.destino}</span></td><td>${it ? esc((it.codigo ? it.codigo + ' · ' : '') + it.descricao) : '<span class="muted">—</span>'}</td>
+        <td>${o ? esc(o.numero) + (l.qtd_os ? ' · ' + nfQ(l.qtd_os) : '') : '<span class="muted">—</span>'}</td><td>${edita && !l.ativo ? '<button type="button" class="btn peq" data-volta>Voltar</button>' : ''}</td>`}</tr>`; };
+  tela.innerHTML = `<div class="pl-wrap">
+    <a href="#/almox/notas" class="btn peq" style="margin-bottom:8px">← Todas as notas</a>
+    <div class="topo"><div><h1>${esc(e.pedido_faturamentos?.tipo_documento || 'NF')} ${esc(e.nf_numero || '—')} · ${esc(f ? (f.nome_fantasia || f.razao_social) : '—')}</h1>
+      <p class="sub">${esc(e.pedido_faturamentos?.numero || '')} · pedido ${esc(e.pedidos?.numero || '—')} · emissão ${e.data_emissao ? dataBR(e.data_emissao) : '—'} · ${brl(e.valor_nf)} · itens lidos de: ${esc(e.leitura || '—')}</p></div>
+      <div class="acoes"><span class="tag ${s[1]}" style="font-size:14px">${s[0]}</span></div></div>
+    ${e.observacao ? `<div class="cartao" style="border-left:4px solid #E2B93B">${esc(e.observacao)}</div>` : ''}
+    <div class="cartao"><h2>Documentos anexados ao faturamento</h2>${anexos}${e.nf_chave ? `<p class="muted" style="margin-top:6px">Chave: ${esc(e.nf_chave)}</p>` : ''}</div>
+    <div class="cartao"><h2>Itens da nota</h2>
+      <div class="nf-res"><span>Total das linhas <b>${brl(soma())}</b></span><span>Estoque <b>${brl(soma('estoque'))}</b></span><span>Consumo direto <b>${brl(soma('consumo'))}</b></span><span>Serviço <b>${brl(soma('servico'))}</b></span>
+        ${Math.abs(soma() - (+e.valor_nf || 0)) > 0.05 ? `<span class="tag amarelo">diferença para o valor do faturamento: ${brl((+e.valor_nf || 0) - soma())} (frete, IPI ou desconto)</span>` : '<span class="tag verde">confere com o valor do faturamento</span>'}</div>
+      <div class="tabela-wrap"><table class="tabela compacta nf-itens"><thead><tr><th>#</th><th>Descrição na nota</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Total</th><th>Destino</th><th>Item do cadastro</th><th>Já aplicada na OS</th><th></th></tr></thead>
+        <tbody>${L.map(linha).join('')}</tbody></table></div>
+      ${edita ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn" id="nf-add">+ Linha que faltou</button><span style="flex:1"></span>
+        <button type="button" class="btn" id="nf-sem">Nota sem entrada no estoque</button><button type="button" class="btn prim" id="nf-ok">Confirmar entrada</button></div>
+        <p class="muted" style="margin-top:8px">Estoque = entra no almoxarifado (e, se já foi usada, sai na OS informada). Consumo direto = usado na hora, sem passar pelo estoque (ex.: móveis, ferramentas, tinta). Serviço = mão de obra. Nada é apagado: linha errada fica riscada.</p>` : ''}
+      ${e.status !== 'rascunho' && e.confirmado_em ? `<p class="muted" style="margin-top:8px">Confirmada em ${new Date(e.confirmado_em).toLocaleString('pt-BR')}.</p>` : ''}</div></div>`;
+  if (!edita) return;
+  const salvar = async (lid, dados) => { try { await api.alterar('almox_nf_entrada_itens', `id=eq.${lid}`, { ...dados, atualizado_em: new Date().toISOString() }); } catch (err) { falha(err); } };
+  const recarregar = () => ROTAS['/almox/notas/ver'](tela);
+  $$('[data-l]', tela).forEach(tr => { const lid = tr.dataset.l, l = L.find(x => x.id === lid);
+    $$('[data-c]', tr).forEach(c => c.onchange = async () => { const k = c.dataset.c; let v = c.value || null;
+      if (k === 'qtd_os') { v = num(v); if (v != null && (v <= 0 || v > +l.quantidade)) { aviso('Quantidade usada deve ser maior que zero e até ' + nfQ(l.quantidade) + '.'); c.value = l.qtd_os ?? ''; return; } }
+      const d = { [k]: v }; if (k === 'destino' && v !== 'estoque') Object.assign(d, { almox_item_id: null, os_id: null, qtd_os: null });
+      if (k === 'os_id') d.qtd_os = v ? (l.qtd_os || l.quantidade) : null;
+      await salvar(lid, d); if (['destino', 'os_id'].includes(k)) recarregar(); else Object.assign(l, d); });
+    tr.querySelector('[data-rem]')?.addEventListener('click', async () => { await salvar(lid, { ativo: false }); recarregar(); });
+    tr.querySelector('[data-volta]')?.addEventListener('click', async () => { await salvar(lid, { ativo: true }); recarregar(); });
+    tr.querySelector('[data-novo]')?.addEventListener('click', async () => {
+      const cats = [...new Set(['Peças', 'EPI', 'Uniforme', 'Filtros', 'Óleos e lubrificantes', 'Pneus e rodas', 'Material de segurança', ...its.map(i => i.categoria)])];
+      const r = await modal(`<form><h2>Cadastrar item no almoxarifado</h2><div class="form">
+        <label class="campo largo">Descrição *<input name="descricao" required value="${esc(l.descricao_nf)}"></label>
+        <label class="campo">Categoria *<select name="categoria" required>${cats.map(c => `<option${c === (/C\.?A\.? ?\d|LUVA|BOTINA|CAPACETE|OCULOS|ÓCULOS|ABAFADOR|PERNEIRA|CAPUZ/i.test(l.descricao_nf) ? 'EPI' : /CAL[ÇC]A|CAMISETA|CAMISA/i.test(l.descricao_nf) ? 'Uniforme' : 'Peças') ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+        <label class="campo">Unidade *<input name="unidade" required value="${esc((l.unidade || 'un').toLowerCase())}"></label>
+        <label class="campo">Referência do fornecedor<input name="referencia" value="${esc(l.codigo_fornecedor || '')}"></label></div>
+        <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Cadastrar e vincular</button></div></form>`);
+      if (!r) return;
+      try { const [n] = await api.inserir('almox_itens', [{ descricao: r.descricao, categoria: r.categoria, unidade: r.unidade, referencia: r.referencia || null }]);
+        estado.cache.almox_itens = null; await salvar(lid, { almox_item_id: n.id }); aviso('Item cadastrado' + (n.codigo ? ' (' + n.codigo + ')' : '') + ' e vinculado.'); recarregar(); } catch (err) { falha(err); } });
+  });
+  $('#nf-add').onclick = async () => {
+    const r = await modal(`<form><h2>Linha que faltou na leitura</h2><div class="form">
+      <label class="campo largo">Descrição como está na nota *<input name="descricao_nf" required></label>
+      <label class="campo">Quantidade *<input name="quantidade" inputmode="decimal" required></label><label class="campo">Unidade<input name="unidade" value="UN"></label>
+      <label class="campo">Valor unitário<input name="valor_unitario" inputmode="decimal"></label><label class="campo">Código no fornecedor<input name="codigo_fornecedor"></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Incluir</button></div></form>`);
+    if (!r) return; const q = num(r.quantidade), vu = num(r.valor_unitario);
+    if (!(q > 0)) return aviso('Informe a quantidade.');
+    try { await api.inserir('almox_nf_entrada_itens', [{ entrada_id: id, linha: Math.max(0, ...L.map(x => x.linha || 0)) + 1, descricao_nf: r.descricao_nf, quantidade: q, unidade: r.unidade || null, valor_unitario: vu, valor_total: vu == null ? null : +(q * vu).toFixed(2), codigo_fornecedor: r.codigo_fornecedor || null }]); recarregar(); } catch (err) { falha(err); } };
+  const confirmarNota = async semEstoque => {
+    const at = L.filter(x => x.ativo), pend = at.filter(x => x.destino === 'pendente'), est = at.filter(x => x.destino === 'estoque');
+    if (semEstoque && est.length) return aviso('Há linhas marcadas como estoque. Mude o destino delas ou use "Confirmar entrada".');
+    if (pend.length) return aviso(`Classifique ${pend.length} linha(s) ainda "A classificar".`);
+    if (est.some(x => !x.almox_item_id)) return aviso('Vincule cada linha de estoque a um item do cadastro (ou cadastre o item).');
+    const r = await modal(`<form><h2>${semEstoque ? 'Confirmar nota sem entrada no estoque' : 'Confirmar entrada pela nota'}</h2>
+      <p>${est.length ? `<b>${est.length}</b> linha(s) entram no estoque (${brl(est.reduce((t, x) => t + (+x.valor_total || 0), 0))}) com data ${e.data_emissao ? dataBR(e.data_emissao) : 'de hoje'}${est.filter(x => x.os_id).length ? `; <b>${est.filter(x => x.os_id).length}</b> saem nas OS informadas` : ''}.` : 'Nenhuma linha entra no estoque (só consumo direto ou serviço).'}</p>
+      <p class="muted">Depois de confirmada a nota não pode ser alterada aqui.</p>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Confirmar</button></div></form>`);
+    if (!r) return;
+    try { const x = await api.rpc('almox_nf_confirmar', { p_entrada: id }); estado.cache.almox_itens = null;
+      aviso(x.entradas ? `Entrada lançada: ${x.entradas} item(ns) no estoque${x.aplicadas_os ? `, ${x.aplicadas_os} baixado(s) na OS` : ''}.` : 'Nota registrada sem entrada no estoque.'); recarregar(); } catch (err) { falha(err); } };
+  $('#nf-ok').onclick = () => confirmarNota(false);
+  $('#nf-sem').onclick = () => confirmarNota(true);
+});
+
+// menu: Almoxarifado › "Entrada por nota fiscal", logo depois de "Entrada de material"
+{ const i = MENU.findIndex(m => m[1] === '#/almox/entrada'); if (i >= 0 && !MENU.some(m => m[1] === '#/almox/notas'))
+  MENU.splice(i + 1, 0, ['Entrada por nota fiscal', '#/almox/notas', ['administrador', 'almoxarifado', 'manutencao', 'comprador', 'diretoria', 'financeiro'], MENU[i][3], null, true]); }
