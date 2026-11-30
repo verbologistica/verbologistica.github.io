@@ -37,7 +37,7 @@ async function nfLerDocs(entidade, id) {
   let nfse = null;
   // linha de produto do DANFE: código, descrição, NCM (8 dígitos), CST/CSOSN, CFOP, unidade e, depois, os números da linha;
   // quantidade × unitário = total é procurado entre os números (cada emissor põe colunas extras: volume, desconto, unitário c/ desc.)
-  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+([^\s\d,]{1,5})\s+(.+)$/;
+  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+(?:([^\s\d,]{1,5})\s+)?(\d.+)$/;
   for (const a of an.filter(x => /pdf/i.test(x.tipo_mime))) {
     const doc = await pdfjsLib.getDocument({ data: await (await blobAnexo(a)).arrayBuffer() }).promise; let t = '';
     for (let p = 1; p <= Math.min(doc.numPages, 6); p++) { const c = await (await doc.getPage(p)).getTextContent(), L = {};
@@ -51,7 +51,7 @@ async function nfLerDocs(entidade, id) {
         if (ns[x] > 0 && Math.abs(ns[i] * ns[j] - ns[x]) <= Math.max(0.05, ns[x] * 0.0005)) { q = ns[i]; vu = ns[j]; vt = ns[x]; break achou; }
       if (q == null) return;
 
-      it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || Ls[k - 1] || '').trim(), ncm: m[3], unidade: m[6], quantidade: q, valor_unitario: vu, valor_total: vt }); });
+      it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || (/^[A-Za-zÇç]{1,5}$/.test((Ls[k - 1] || '').trim()) ? Ls[k - 2] : Ls[k - 1]) || '').trim(), ncm: m[3], unidade: m[6] || (/^[A-Za-zÇç]{1,5}$/.test((Ls[k - 1] || '').trim()) ? Ls[k - 1].trim().toUpperCase() : 'UN'), quantidade: q, valor_unitario: vu, valor_total: vt }); });
     if (it.length) { const ch = (t.replace(/[ .\-\/]/g, '').match(/(?<!\d)(\d{44})(?!\d)/) || [])[1]; return { leitura: 'pdf', chave: ch || null, itens: it }; }
   }
   return nfse;
