@@ -1,0 +1,30 @@
+{
+  "id": "/mecanico/",
+  "name": "Mecânico · Verbo Logística",
+  "short_name": "Mecânico",
+  "description": "App da manutenção da Verbo Logística: ordens de serviço, checklists e peças.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0C1D18",
+  "theme_color": "#00684A",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "../gestao/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../gestao/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "../gestao/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
