@@ -239,7 +239,7 @@ rota('/almox/notas/ver', async tela => {
     <a href="#/almox/receber?aba=${e.titulo_id ? 'sem-pedido' : 'notas'}" class="btn peq" style="margin-bottom:8px">← Compras a receber</a>
     <div class="topo"><div><h1>${esc(e.pedido_faturamentos?.tipo_documento || 'NF')} ${esc(e.nf_numero || '—')} · ${esc(f ? (f.nome_fantasia || f.razao_social) : '—')}</h1>
       <p class="sub">${e.titulo_id ? `compra sem pedido · título ${esc(e.titulos?.numero || '')}${e.titulos?.descricao ? ' (' + esc(e.titulos.descricao) + ')' : ''}` : `${esc(e.pedido_faturamentos?.numero || '')} · pedido ${esc(e.pedidos?.numero || '—')}`} · emissão ${e.data_emissao ? dataBR(e.data_emissao) : '—'} · ${brl(e.valor_nf)} · itens lidos de: ${esc(e.leitura || '—')}</p></div>
-      <div class="acoes">${adm && ['sem_estoque', 'servico'].includes(e.status) ? `<button type="button" class="btn" id="nf-reabrir">${e.status === 'servico' ? 'Não é serviço: voltar para a conferência' : 'Reabrir para conferir'}</button>` : ''}<span class="tag ${s[1]}" style="font-size:14px">${s[0]}</span></div></div>
+      <div class="acoes">${adm && e.status === 'servico' ? '<button type="button" class="btn" id="nf-reabrir">Não é serviço: voltar para a conferência</button>' : ''}${adm && ['confirmada', 'sem_estoque'].includes(e.status) ? '<button type="button" class="btn" id="nf-desfazer">Desfazer confirmação</button>' : ''}<span class="tag ${s[1]}" style="font-size:14px">${s[0]}</span></div></div>
     ${e.observacao ? `<div class="cartao" style="border-left:4px solid #E2B93B">${esc(e.observacao)}</div>` : ''}
     <div class="cartao"><h2>Documentos anexados</h2>${anexos}${e.nf_chave ? `<p class="muted" style="margin-top:6px">Chave: ${esc(e.nf_chave)}</p>` : ''}</div>
     <div class="cartao"><h2>Itens da nota</h2>
@@ -251,6 +251,16 @@ rota('/almox/notas/ver', async tela => {
         <button type="button" class="btn" id="nf-sem">Nota sem entrada no estoque</button><button type="button" class="btn prim" id="nf-ok">Confirmar entrada</button></div>
         <p class="muted" style="margin-top:8px">Estoque = entra no almoxarifado (e, se já foi usada, sai na OS informada). Consumo direto = usado na hora, sem passar pelo estoque (ex.: móveis, ferramentas, tinta). Serviço = mão de obra. Nada é apagado: linha errada fica riscada.</p>` : ''}
       ${e.status !== 'rascunho' && e.confirmado_em ? `<p class="muted" style="margin-top:8px">Confirmada em ${new Date(e.confirmado_em).toLocaleString('pt-BR')}.</p>` : ''}</div></div>`;
+  $('#nf-desfazer')?.addEventListener('click', async () => {
+    const r = await modal(`<form><h2>Desfazer a confirmação desta nota</h2>
+      <p>O que a confirmação lançou é revertido, sem apagar nada: o estoque sai por ajuste, os bens do Patrimônio ficam baixados, a peça volta da OS (se a OS estiver aberta) e o recebimento do pedido feito pela conferência é cancelado. A nota volta para <b>Em conferência</b> para você corrigir e confirmar de novo.</p>
+      <p class="muted">Se alguma peça desta nota já saiu do estoque, o sistema avisa e não desfaz.</p>
+      <div class="form"><label class="campo largo">Motivo *<input name="motivo" required placeholder="ex.: chips eram consumo, não patrimônio"></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Desfazer</button></div></form>`);
+    if (!r?.motivo) return;
+    try { const x = await api.rpc('almox_nf_estornar', { p_entrada: id, p_motivo: r.motivo }); estado.cache.almox_itens = null;
+      aviso('Confirmação desfeita' + [x.estoque ? ` · ${x.estoque} item(ns) retirados do estoque` : '', x.patrimonios ? ` · ${x.patrimonios} bem(ns) baixados do Patrimônio` : '', x.os ? ` · ${x.os} peça(s) retiradas da OS` : '', x.recebimentos ? ' · recebimento do pedido cancelado' : ''].join('') + '. Corrija e confirme de novo.');
+      ROTAS['/almox/notas/ver'](tela); } catch (err) { falha(err); } });
   $('#nf-reabrir')?.addEventListener('click', async () => {
     try { await api.alterar('almox_nf_entradas', `id=eq.${id}&status=in.(sem_estoque,servico)`, { status: 'rascunho', confirmado_por: null, confirmado_em: null, atualizado_em: new Date().toISOString() }); aviso('Nota reaberta: mude o destino das linhas que devem entrar no estoque e confirme de novo.'); ROTAS['/almox/notas/ver'](tela); } catch (err) { falha(err); } });
   if (!edita) return;
