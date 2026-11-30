@@ -28,12 +28,13 @@ async function esLerPlanilha(arq) {
   const datas = []; for (let c = 8; c < A[h].length; c++) { const v = A[h][c]; if (typeof v !== 'number') break; datas.push([c, new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10)]); }
   const hor = {}; const cad = wb.Sheets.Cadastro ? XLSX.utils.sheet_to_json(wb.Sheets.Cadastro, { header: 1, raw: true, defval: null }) : [];
   const hc = cad.findIndex(r => r && r[0] === 'Grupo' && r[5] === 'Motorista');
-  if (hc >= 0) cad.slice(hc + 1).forEach(r => { if (r[5] && r[8]) hor[jcNorm(r[5])] = String(r[8]).replace(/\s*[–-]\s*/, ' – '); });
+  const tur = {}, ct = hc >= 0 ? cad[hc].findIndex(v => /^turno/i.test(String(v || '').trim())) : -1;
+  if (hc >= 0) cad.slice(hc + 1).forEach(r => { if (r[5] && r[8]) hor[jcNorm(r[5])] = String(r[8]).replace(/\s*[–-]\s*/, ' – '); if (r[5] && ct >= 0 && r[ct]) tur[jcNorm(r[5])] = String(r[ct]).trim(); });
   const L = [];
   A.slice(h + 1).forEach(r => { const mot = String(r[2] || '').trim(); if (!mot) return;
     datas.forEach(([c, d]) => { const v = String(r[c] ?? '').trim().toUpperCase(); if (!v) return;
       const st = v === 'T' ? 'T' : v === 'F' ? 'F' : v === 'ADM' ? 'ADM' : /^VER/.test(v) ? 'COB' : null; if (!st) return;
-      L.push({ data: d, motorista: mot, norm: jcNorm(mot), status: st, frota: st === 'COB' ? esFrota(v) : esFrota(r[4]), funcao: r[3] || '', grupo: r[0] || '', trinca: r[1] || '', horario: hor[jcNorm(mot)] || '', modo: r[7] || '' }); }); });
+      L.push({ data: d, motorista: mot, norm: jcNorm(mot), status: st, frota: st === 'COB' ? esFrota(v) : esFrota(r[4]), funcao: r[3] || '', grupo: r[0] || '', trinca: r[1] || '', horario: hor[jcNorm(mot)] || '', modo: r[7] || '', turno: tur[jcNorm(mot)] || '' }); }); });
   return { L, ini: datas[0]?.[1], fim: datas[datas.length - 1]?.[1] };
 }
 
@@ -89,8 +90,12 @@ rota('/operacao/escala', async tela => {
     let q = eqs.find(e => (m.trinca && e.trinca === m.trinca && e.frota === fr) || (!m.trinca && e.frota === fr)) || eqs.find(e => e.frota === fr);
     if (!q) eqs.push(q = { trinca: m.trinca, frota: fr || 'sem frota', fixos: [], folg: [] }); if (!q.trinca && m.trinca) q.trinca = m.trinca;
     (m.folguista ? q.folg : q.fixos).push(m); });
-  eqs.forEach(q => { q.fixos.forEach((m, i) => { m.papel = `Fixo ${q.fixos.length > 1 ? i + 1 : ''}${m.horario ? ' · ' + m.horario : ' · horário não informado'}`.replace('Fixo  ·', 'Fixo ·'); m.eq = q; });
-    q.folg.forEach(m => { m.papel = `Folguista · cobre ${q.fixos.map(f => f.nome.split(' ')[0]).join(' e ') || 'a equipe'}`; m.eq = q; }); });
+  // turno (coluna "Turno" da aba Cadastro): fixo do dia, fixo da noite e o folguista
+  const turDe = m => [...es].reverse().find(x => x.motorista_norm === m.norm && x.turno)?.turno || '', ordT = t => ({ dia: 1, noite: 2 })[String(t).toLowerCase()] || 3;
+  mots.forEach(m => { m.turno = turDe(m); });
+  eqs.forEach(q => { q.fixos.sort((a, b) => ordT(a.turno) - ordT(b.turno));
+    q.fixos.forEach((m, i) => { m.papel = `${m.turno ? 'Fixo ' + m.turno.toLowerCase() : 'Fixo ' + (q.fixos.length > 1 ? i + 1 : '') + ' (turno não informado)'}${m.horario ? ' · ' + m.horario : ''}`.replace('Fixo  (', 'Fixo ('); m.eq = q; });
+    q.folg.forEach(m => { const t = String(m.turno || '').toLowerCase(); m.papel = `Folguista${t === 'dia' || t === 'noite' ? ' da ' + t : t ? ' (dia e noite)' : ''} · cobre ${q.fixos.map(f => f.nome.split(' ')[0]).join(' e ') || 'a equipe'}`; m.eq = q; }); });
   eqs.sort((a, b) => String(a.trinca || 'zz').localeCompare(String(b.trinca || 'zz')) || a.frota.localeCompare(b.frota));
   const ES_K = { extra: '#D9C8FF', falta: '#F8C9C9', manual: '#FBE3A6' }, ES_KN = { extra: 'Extra: trabalhou na folga', falta: 'Falta: escalado, sem ponto e sem jornada no Creare', manual: 'Alteração no RHiD (marcação incluída/ajustada ou folga no RHiD em dia de trabalho na planilha)' };
   const esCel = (m, d) => { const c = cel(m, d); if (d > hoje) return { c };
@@ -130,7 +135,7 @@ rota('/operacao/escala', async tela => {
             const vis = x.k ? ES_K[x.k] : (c ? (['T', 'COB', 'ADM'].includes(c.status) ? '#DDF3E7' : '#F1F3F5') : '#fff');
             const txt = m.folguista && c?.status === 'COB' ? `<span class="es-cob">${esc(x.cobre || '—')}</span>` : c?.status === 'ADM' ? '<span class="es-cob">adm.</span>' : '';
             return `<td class="es-c" data-es="${mi}|${d}" title="${esc(x.k ? ES_KN[x.k] : '')}"><div class="es-d" style="background:${vis};${c ? '' : 'border:1px dashed #E1E6E9;'}">${txt}${x.ok ? '<b class="es-ok">✓</b>' : ''}${x.outra ? '<i class="es-pt"></i>' : ''}</div></td>`; }).join('')}</tr>`; }).join('')}`).join('')}</tbody></table></div>
-        <p class="muted" style="margin-top:8px">A planilha da operação não informa o turno (dia/noite) de cada fixo — só o horário de alguns. Com o turno preenchido na aba Cadastro, a equipe passa a mostrar "Fixo dia", "Fixo noite" e o folguista.</p>` : '<div class="vazio">Sem escala no período.</div>'}</div>
+        ${mots.some(m => !m.folguista && !m.turno) ? '<p class="muted" style="margin-top:8px">Turno não informado para alguns fixos: preencha a coluna <b>Turno (Dia/Noite)</b> na aba Cadastro da planilha e importe de novo — a equipe passa a mostrar fixo do dia, fixo da noite e o folguista.</p>' : ''}` : '<div class="vazio">Sem escala no período.</div>'}</div>
     ${div.length ? (() => { const tipos = [...new Set(div.map(x => x.tipo))], nomes = [...new Set(div.map(x => x.m))].sort((a, b) => a.localeCompare(b));
       return `<div class="cartao"><h2>Resumo por motorista</h2><div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Motorista</th>${tipos.map(t => `<th class="num">${t}</th>`).join('')}</tr></thead><tbody>
         ${nomes.map(nm => `<tr><td class="nowrap"><b>${esc(nm)}</b></td>${tipos.map(t => { const q = div.filter(x => x.m === nm && x.tipo === t).length; return `<td class="num">${q || '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div></div>`; })() : ''}
@@ -148,7 +153,7 @@ rota('/operacao/escala', async tela => {
   $('#es-tipo')?.addEventListener('change', e => $$('#tela tr[data-tipo]').forEach(tr => { tr.style.display = !e.target.value || tr.dataset.tipo === e.target.value ? '' : 'none'; }));
   $('#es-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = base + '?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
   $('#es-imp')?.addEventListener('click', async () => {
-    const r = await modal(`<form><h2>Importar a escala</h2><p class="muted">Use a planilha da operação ("Escala Motoristas Verbo"). O sistema lê a aba <b>Escala</b> (T, F, ADM e a frota que o folguista cobre) e o horário da aba <b>Cadastro</b>. Dias que já estão no sistema são atualizados; nada é apagado.</p>
+    const r = await modal(`<form><h2>Importar a escala</h2><p class="muted">Use a planilha da operação ("Escala Motoristas Verbo"). O sistema lê a aba <b>Escala</b> (T, F, ADM e a frota que o folguista cobre) e o horário e o turno (Dia/Noite) da aba <b>Cadastro</b>. Dias que já estão no sistema são atualizados; nada é apagado.</p>
       <div class="form"><label class="campo largo">Planilha (.xlsx) *<input type="file" name="arq" accept=".xlsx,.xls" required></label></div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Ler planilha</button></div></form>`);
     const arq = r?.arq?.[0]; if (!arq) return;
