@@ -23,10 +23,48 @@ rota('/almox/receber', async tela => {
 });
 // endereços antigos (Entrada de material / Entrada por nota fiscal) caem na tela única
 rota('/almox/entrada', () => { location.hash = '#/almox/receber?aba=sem-pedido'; });
-// leitura automática dos itens a partir dos anexos (XML da NF-e ou PDF do DANFE)
-async function nfLerDocs(entidade, id) {
+// leitura automática dos itens a partir dos anexos — qualquer documento: XML da NF-e, DANFE, orçamento, pedido, cupom (PDF com texto) e fotos (OCR)
+const nfNum = s => { s = String(s); return +(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); };
+// procura, entre os números de uma linha, quantidade × unitário = total
+function nfTrio(ns, ini = 0) {
+  for (let i = ini; i < Math.min(ns.length, ini + 5); i++) for (let j = i + 1; j <= i + 3 && j < ns.length; j++) for (let x = j + 1; x <= j + 3 && x < ns.length; x++)
+    if (ns[i] > 0 && ns[j] > 0 && ns[x] > 0 && ns[i] < 100000 && Math.abs(ns[i] * ns[j] - ns[x]) <= Math.max(0.05, ns[x] * 0.0005)) return [ns[i], ns[j], ns[x], i, j, x];
+  return null;
+}
+// DANFE: código, descrição, NCM (8 dígitos), CST/CSOSN, CFOP, unidade e os números da linha
+function nfDanfe(t) {
+  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+(?:([^\s\d,]{1,5})\s+)?(\d.+)$/, it = [], Ls = t.split('\n'), un = s => /^[A-Za-zÇç]{1,5}$/.test((s || '').trim());
+  Ls.forEach((l, k) => { const m = l.match(re); if (!m) return; const r = nfTrio(m[7].split(/\s+/).filter(x => /^\d[\d.]*(,\d+)?$/.test(x)).map(nfNum)); if (!r) return;
+    it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || (un(Ls[k - 1]) ? Ls[k - 2] : Ls[k - 1]) || '').trim(), ncm: m[3], unidade: m[6] || (un(Ls[k - 1]) ? Ls[k - 1].trim().toUpperCase() : 'UN'), quantidade: r[0], valor_unitario: r[1], valor_total: r[2] }); });
+  return it;
+}
+// qualquer outro documento (orçamento, pedido, cupom, romaneio): linha com quantidade × unitário = total; a descrição é o texto da linha ou a linha de cima
+function nfGenerico(t) {
+  const it = [], Ls = t.split('\n').map(l => l.trim()), CAB = /^(qtd|qtde|quant|produto|descri|c[óo]d|ncm|total|subtotal|pre[çc]o|valor|item\b|un\b|vencimento|parcela|forma de pag)/i;
+  const LIXO = /total (do|da|geral|a pagar|dos produtos|da nota)|subtotal|troco|desconto|frete|parcela|vencimento|saldo|recebido|acr[ée]scimo|imposto|icms|tributo|bc\b/i;
+  Ls.forEach((l, k) => {
+    if (!l || LIXO.test(l)) return;
+    const tk = l.split(/\s+/), nsI = []; tk.forEach((x, p) => { if (/^\d[\d.]*(,\d+)?$/.test(x) && !/^\d{8,}$/.test(x)) nsI.push([p, nfNum(x)]); });
+    const r = nfTrio(nsI.map(x => x[1])); if (!r) return;
+    const pQ = nsI[r[3]][0], pT = nsI[r[5]][0];
+    let desc = tk.filter((x, p) => !/^\d[\d.,/-]*$/.test(x) && !(p === pQ + 1 && /^[A-Za-zÇç]{1,4}$/.test(x)) && !/^(x|r\$|-|–|:)$/i.test(x)).join(' ').replace(/^[-–:·]+|[-–:·]+$/g, '').trim();
+    const unid = /^[A-Za-zÇç]{1,4}$/.test(tk[pQ + 1] || '') && !/^x$/i.test(tk[pQ + 1]) ? tk[pQ + 1].toUpperCase() : 'UN';
+    if (desc.replace(/[^A-Za-zÀ-ú]/g, '').length < 3) { for (let j = k - 1; j >= 0 && j >= k - 4; j--) { const c = Ls[j]; if (c && c.replace(/[^A-Za-zÀ-ú]/g, '').length >= 3 && !CAB.test(c) && !LIXO.test(c) && !nfTrio((c.match(/\d[\d.]*(,\d+)?/g) || []).map(nfNum))) { desc = c; break; } } }
+    if (!desc || desc.replace(/[^A-Za-zÀ-ú]/g, '').length < 3) return;
+    const cod = (tk.find((x, p) => p < pQ && /\d/.test(x) && /^[\w./-]{3,}$/.test(x) && !/,/.test(x)) || null);
+    it.push({ linha: it.length + 1, codigo_fornecedor: cod, descricao_nf: desc, ncm: (l.match(/\b\d{8}\b/) || [])[0] || null, unidade: unid, quantidade: r[0], valor_unitario: r[1], valor_total: r[2] });
+  });
+  return it;
+}
+async function nfOcr(blob, giro) {
+  if (typeof Tesseract === 'undefined') await carregarScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js');
+  let src = blob;
+  if (giro) { const bm = await createImageBitmap(blob), c = document.createElement('canvas'), r = giro % 180 !== 0; c.width = r ? bm.height : bm.width; c.height = r ? bm.width : bm.height;
+    const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.rotate(giro * Math.PI / 180); g.drawImage(bm, -bm.width / 2, -bm.height / 2); src = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)); }
+  const { data } = await Tesseract.recognize(src, 'por'); return data.text || '';
+}
+async function nfLerDocs(entidade, id, prog) {
   const an = await api.listar('anexos', `entidade=eq.${entidade}&entidade_id=eq.${id}&cancelado_em=is.null`);
-  const num = s => { s = String(s); return +(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); };
   for (const a of an.filter(x => /xml/i.test(x.tipo_mime) || /\.xml$/i.test(x.nome_original))) {
     const d = new DOMParser().parseFromString(await (await blobAnexo(a)).text(), 'text/xml'), g = (e, t) => e.getElementsByTagName(t)[0]?.textContent || '';
     const it = [...d.getElementsByTagName('det')].map((e, k) => ({ linha: k + 1, codigo_fornecedor: g(e, 'cProd'), descricao_nf: g(e, 'xProd'), ncm: g(e, 'NCM'), unidade: g(e, 'uCom'), quantidade: +g(e, 'qCom'), valor_unitario: +g(e, 'vUnCom'), valor_total: +g(e, 'vProd') }));
@@ -34,27 +72,35 @@ async function nfLerDocs(entidade, id) {
   }
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  let nfse = null;
-  // linha de produto do DANFE: código, descrição, NCM (8 dígitos), CST/CSOSN, CFOP, unidade e, depois, os números da linha;
-  // quantidade × unitário = total é procurado entre os números (cada emissor põe colunas extras: volume, desconto, unitário c/ desc.)
-  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+(?:([^\s\d,]{1,5})\s+)?(\d.+)$/;
+  let nfse = null; const outros = [], semTexto = [];
   for (const a of an.filter(x => /pdf/i.test(x.tipo_mime))) {
     const doc = await pdfjsLib.getDocument({ data: await (await blobAnexo(a)).arrayBuffer() }).promise; let t = '';
     for (let p = 1; p <= Math.min(doc.numPages, 6); p++) { const c = await (await doc.getPage(p)).getTextContent(), L = {};
       c.items.forEach(i => { const y = Math.round(i.transform[5]); (L[y] = L[y] || []).push([i.transform[4], i.str]); });
       t += Object.keys(L).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a[0] - b[0]).map(x => x[1]).join(' ').replace(/\s+/g, ' ').trim()).join('\n') + '\n'; }
+    if (t.replace(/\s/g, '').length < 40) { semTexto.push(a); continue; }   // PDF escaneado: vai para o OCR
     if (/DANFSe|Documento Auxiliar da NFS-e|NOTA FISCAL DE SERVI[ÇC]OS? ELETR/i.test(t)) { nfse = nfse || { leitura: 'nfs-e', servico: true, nf: (t.match(/N[ÚU]MERO DA NFS-e\s+(\d+)/i) || [])[1] || null }; continue; }
-    if (!/DANFE|DOCUMENTO AUXILIAR DA NOTA/i.test(t)) continue;
-    const it = [], Ls = t.split('\n');
-    Ls.forEach((l, k) => { const m = l.match(re); if (!m) return; const ns = m[7].split(/\s+/).filter(x => /^\d[\d.]*(,\d+)?$/.test(x)).map(num); let q, vu, vt;
-      achou: for (let i = 0; i < Math.min(ns.length, 4); i++) for (let j = i + 1; j <= i + 2 && j < ns.length; j++) for (let x = j + 1; x <= j + 2 && x < ns.length; x++)
-        if (ns[x] > 0 && Math.abs(ns[i] * ns[j] - ns[x]) <= Math.max(0.05, ns[x] * 0.0005)) { q = ns[i]; vu = ns[j]; vt = ns[x]; break achou; }
-      if (q == null) return;
-
-      it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || (/^[A-Za-zÇç]{1,5}$/.test((Ls[k - 1] || '').trim()) ? Ls[k - 2] : Ls[k - 1]) || '').trim(), ncm: m[3], unidade: m[6] || (/^[A-Za-zÇç]{1,5}$/.test((Ls[k - 1] || '').trim()) ? Ls[k - 1].trim().toUpperCase() : 'UN'), quantidade: q, valor_unitario: vu, valor_total: vt }); });
-    if (it.length) { const ch = (t.replace(/[ .\-\/]/g, '').match(/(?<!\d)(\d{44})(?!\d)/) || [])[1]; return { leitura: 'pdf', chave: ch || null, itens: it }; }
+    if (/DANFE|DOCUMENTO AUXILIAR DA NOTA/i.test(t)) { const it = nfDanfe(t); if (it.length) { const ch = (t.replace(/[ .\-\/]/g, '').match(/(?<!\d)(\d{44})(?!\d)/) || [])[1]; return { leitura: 'pdf', chave: ch || null, itens: it }; } }
+    outros.push(t);
   }
-  return nfse;
+  // orçamento, pedido, cupom ou outro PDF com texto
+  for (const t of outros) { const it = nfGenerico(t); if (it.length) return { leitura: 'documento (não é NF)', itens: it, aviso: 'Itens lidos de um documento que não é nota fiscal (orçamento, pedido ou cupom): confira e peça a NF.' }; }
+  if (nfse) return nfse;
+  // fotos e PDFs escaneados: OCR (leitura da imagem) — mais lento e pode errar; a soma é conferida com o valor da nota
+  const imgs = an.filter(x => /image/i.test(x.tipo_mime));
+  for (const a of [...imgs, ...semTexto]) {
+    let blob = await blobAnexo(a);
+    if (/pdf/i.test(a.tipo_mime)) { const doc = await pdfjsLib.getDocument({ data: await blob.arrayBuffer() }).promise, pg = await doc.getPage(1), v = pg.getViewport({ scale: 2.2 }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92)); }
+    for (const giro of [0, 90, 270, 180]) {
+      prog?.(`lendo imagem ${a.nome_original.slice(-24)}${giro ? ' (girada)' : ''}…`);
+      const t = await nfOcr(blob, giro);
+      if (/BOLETO|LINHA DIGIT|FICHA DE COMPENSA|RECIBO DO PAGADOR|COMPROVANTE DE (ENVIO )?PIX/i.test(t) && !/DANFE/i.test(t)) break;   // boleto/pix: não tem itens
+      let it = /DANFE|DOCUMENTO AUXILIAR/i.test(t) ? nfDanfe(t) : []; if (!it.length) it = nfGenerico(t);
+      if (it.length) return { leitura: 'foto (OCR)', itens: it, aviso: 'Itens lidos de foto: confira descrição, quantidade e valores com a imagem.' };
+      if (t.replace(/[^A-Za-z]/g, '').length > 200) break;   // texto legível mas sem itens: não adianta girar
+    }
+  }
+  return null;
 }
 
 // destino sugerido pela conta do pedido/título: peças, pneus e EPI → estoque; máquinas e móveis → patrimônio; escritório, limpeza e predial → consumo
@@ -62,12 +108,12 @@ const nfDestConta = nome => /peças|pneus|EPI/i.test(nome || '') ? 'estoque' : /
 async function nfLerLote(entradas, contas, prog) {
   const out = { lidas: 0, linhas: 0, semTexto: [], servico: [] };
   for (const [k, e] of entradas.entries()) { prog?.(k + 1, entradas.length);
-    try { const r = await nfLerDocs(e.faturamento_id ? 'faturamento' : 'titulo', e.faturamento_id || e.titulo_id);
+    try { const r = await nfLerDocs(e.faturamento_id ? 'faturamento' : 'titulo', e.faturamento_id || e.titulo_id, msg => prog?.(k + 1, entradas.length, msg));
       if (!r) { out.semTexto.push(e._nome); continue; }
       if (r.servico) { await api.alterar('almox_nf_entradas', `id=eq.${e.id}`, { status: 'servico', leitura: 'nfs-e', atualizado_em: new Date().toISOString() }); out.servico.push(e._nome); continue; }
       const d = nfDestConta(contas[e.pedidos?.conta_id || e.titulos?.conta_id]);
       const ls = nfLinhasDe(r, e, d); await api.inserir('almox_nf_entrada_itens', ls);
-      await api.alterar('almox_nf_entradas', `id=eq.${e.id}`, { leitura: r.leitura, ...(r.chave ? { nf_chave: r.chave } : {}), ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
+      await api.alterar('almox_nf_entradas', `id=eq.${e.id}`, { leitura: r.leitura, ...(r.aviso ? { observacao: [e.observacao, r.aviso].filter(Boolean).join(' ') } : {}), ...(r.chave ? { nf_chave: r.chave } : {}), ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
       out.lidas++; out.linhas += ls.length; } catch (err) { out.semTexto.push(e._nome + ' (' + (err.message || err) + ')'); } }
   return out;
 }
@@ -119,10 +165,10 @@ rota('/almox/notas', async tela => {
   bl.onclick = async () => { const ids = sel().filter(id => !temIt(id)); bl.disabled = bt.disabled = true;
     const PC = await api.listar('plano_contas', 'select=id,nome'), contas = Object.fromEntries(PC.map(p => [p.id, p.nome]));
     const es = E.filter(e => ids.includes(e.id)).map(e => ({ ...e, _nome: (e.pedido_faturamentos?.numero || e.titulos?.numero || '') + ' · ' + forn(e.fornecedor_id) }));
-    const x = await nfLerLote(es, contas, (k, t) => { bl.textContent = `Lendo ${k} de ${t}…`; });
+    const x = await nfLerLote(es, contas, (k, t, m) => { bl.textContent = `Lendo ${k} de ${t}${m ? ' · ' + m : '…'}`; });
     await modal(`<div><h2>Leitura dos documentos</h2><p><b>${x.lidas}</b> nota(s) lidas · <b>${x.linhas}</b> linha(s) com destino sugerido pela conta. Confira e confirme.</p>
       ${x.servico.length ? `<p><b>${x.servico.length}</b> eram nota de serviço (NFS-e) e saíram da conferência: ${x.servico.map(esc).join('; ')}.</p>` : ''}
-      ${x.semTexto.length ? `<p><b>${x.semTexto.length}</b> sem XML ou PDF com texto (foto ou escaneado) — abra e inclua as linhas:</p><ul>${x.semTexto.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+      ${x.semTexto.length ? `<p><b>${x.semTexto.length}</b> sem itens identificáveis (só boleto/comprovante ou imagem ilegível) — abra e inclua as linhas:</p><ul>${x.semTexto.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       <div class="rodape"><button type="button" class="btn prim" data-fechar>Fechar</button></div></div>`);
     ROTAS['/almox/notas'](tela); };
   $$('[data-sel]', tela).forEach(c => c.onchange = atual);
@@ -229,13 +275,13 @@ rota('/almox/notas/ver', async tela => {
   });
   $$('[data-todas]', tela).forEach(b => b.onclick = async () => { try { await api.alterar('almox_nf_entrada_itens', `entrada_id=eq.${id}&ativo=is.true&destino=eq.pendente`, { destino: b.dataset.todas, atualizado_em: new Date().toISOString() }); recarregar(); } catch (err) { falha(err); } });
   $('#nf-ler')?.addEventListener('click', async ev => { ev.target.disabled = true; ev.target.textContent = 'Lendo…';
-    try { const r = await nfLerDocs(ent[0], ent[1]);
-      if (!r) { aviso('Não encontrei XML nem DANFE com texto nos anexos (foto ou PDF escaneado). Inclua as linhas manualmente.'); return recarregar(); }
+    try { const r = await nfLerDocs(ent[0], ent[1], m => { ev.target.textContent = m; });
+      if (!r) { aviso('Não consegui identificar itens nos anexos (só boleto/comprovante, ou imagem ilegível). Inclua as linhas manualmente.'); return recarregar(); }
       if (r.servico) { await api.alterar('almox_nf_entradas', `id=eq.${id}`, { status: 'servico', leitura: 'nfs-e', atualizado_em: new Date().toISOString() }); aviso('É nota de serviço (NFS-e): saiu da conferência do almoxarifado.'); location.hash = '#/almox/receber?aba=notas'; return; }
       const pc = (await api.listar('plano_contas', `id=eq.${e.pedidos?.conta_id || e.titulos?.conta_id || '00000000-0000-0000-0000-000000000000'}&select=nome`))[0];
       const ls = nfLinhasDe(r, e, nfDestConta(pc?.nome)); await api.inserir('almox_nf_entrada_itens', ls);
-      await api.alterar('almox_nf_entradas', `id=eq.${id}`, { leitura: r.leitura, nf_chave: r.chave || e.nf_chave || null, ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
-      aviso(`${ls.length} linha(s) lidas do ${r.leitura.toUpperCase()}, com destino sugerido pela conta. Confira e confirme.`); recarregar(); } catch (err) { falha(err); recarregar(); } });
+      await api.alterar('almox_nf_entradas', `id=eq.${id}`, { leitura: r.leitura, ...(r.aviso ? { observacao: [e.observacao, r.aviso].filter(Boolean).join(' ') } : {}), nf_chave: r.chave || e.nf_chave || null, ...(r.nf ? { nf_numero: r.nf } : {}), ...(r.emissao ? { data_emissao: r.emissao } : {}) });
+      aviso(`${ls.length} linha(s) lidas (${r.leitura}), com destino sugerido pela conta.${r.aviso ? ' ' + r.aviso : ' Confira e confirme.'}`); recarregar(); } catch (err) { falha(err); recarregar(); } });
   $('#nf-add').onclick = async () => {
     const r = await modal(`<form><h2>Linha que faltou na leitura</h2><div class="form">
       <label class="campo largo">Descrição como está na nota *<input name="descricao_nf" required></label>
@@ -293,9 +339,9 @@ rota('/almox/sem-pedido', async tela => {
     try { const novos = await api.inserir('almox_nf_entradas', ids.map(i => { const t = T.find(x => x.id === i); return { titulo_id: t.id, fornecedor_id: t.fornecedor_id || null, nf_numero: t.documento || null, valor_nf: t.valor_total, data_emissao: t.data_emissao, status: 'rascunho' }; }));
       const contas = Object.fromEntries(PC.map(p => [p.id, p.nome]));
       const es = novos.map(n => { const t = T.find(x => x.id === n.titulo_id); return { ...n, titulos: { conta_id: t.conta_id }, _nome: t.numero + ' · ' + forn(t) }; });
-      const x = await nfLerLote(es, contas, (k, n) => { spb.textContent = `Lendo ${k} de ${n}…`; });
+      const x = await nfLerLote(es, contas, (k, n, m) => { spb.textContent = `Lendo ${k} de ${n}${m ? ' · ' + m : '…'}`; });
       await modal(`<div><h2>Conferência iniciada</h2><p><b>${novos.length}</b> título(s) foram para a <b>Conferência das notas</b>: <b>${x.lidas}</b> com itens lidos (${x.linhas} linhas, destino sugerido pela conta).</p>
-        ${x.semTexto.length ? `<p><b>${x.semTexto.length}</b> sem XML ou PDF com texto (foto ou escaneado) — abra na conferência e inclua as linhas:</p><ul>${x.semTexto.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+        ${x.semTexto.length ? `<p><b>${x.semTexto.length}</b> sem itens identificáveis (só boleto/comprovante ou imagem ilegível) — abra na conferência e inclua as linhas:</p><ul>${x.semTexto.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
         <div class="rodape"><button type="button" class="btn prim" data-fechar>Ir para a conferência</button></div></div>`);
       location.hash = '#/almox/receber?aba=notas'; } catch (err) { falha(err); spAt(); } });
   $$('[data-t]', tela).forEach(b => b.onclick = async () => { const t = T.find(x => x.id === b.dataset.t); b.disabled = true;
