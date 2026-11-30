@@ -142,7 +142,7 @@ rota('/almox/notas/ver', async tela => {
     <div class="cartao"><h2>Itens da nota</h2>
       <div class="nf-res"><span>Total das linhas <b>${brl(soma())}</b></span><span>Estoque <b>${brl(soma('estoque'))}</b></span><span>Consumo direto <b>${brl(soma('consumo'))}</b></span><span>Serviço <b>${brl(soma('servico'))}</b></span>
         ${Math.abs(soma() - (+e.valor_nf || 0)) > 0.05 ? `<span class="tag amarelo">diferença para o valor do faturamento: ${brl((+e.valor_nf || 0) - soma())} (frete, IPI ou desconto)</span>` : '<span class="tag verde">confere com o valor do faturamento</span>'}</div>
-      <div class="tabela-wrap"><table class="tabela compacta nf-itens"><thead><tr><th>#</th><th>Descrição na nota</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Total</th><th>Destino</th><th>Item do cadastro</th><th>Já aplicada na OS</th><th></th></tr></thead>
+      ${edita && ativos.some(l => l.destino === 'pendente') ? `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px"><span class="muted">Linhas "A classificar" (${ativos.filter(l => l.destino === 'pendente').length}): marcar todas como</span><button type="button" class="btn peq" data-todas="estoque">Estoque</button><button type="button" class="btn peq" data-todas="consumo">Consumo direto</button><button type="button" class="btn peq" data-todas="servico">Serviço</button></div>` : ''}<div class="tabela-wrap"><table class="tabela compacta nf-itens"><thead><tr><th>#</th><th>Descrição na nota</th><th class="num">Qtd</th><th class="num">Unit.</th><th class="num">Total</th><th>Destino</th><th>Item do cadastro</th><th>Já aplicada na OS</th><th></th></tr></thead>
         <tbody>${L.map(linha).join('')}</tbody></table></div>
       ${edita ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${ativos.length ? '' : '<button type="button" class="btn prim" id="nf-ler">Ler itens do documento</button>'}<button type="button" class="btn" id="nf-add">+ ${ativos.length ? 'Linha que faltou' : 'Incluir linha manualmente'}</button><span style="flex:1"></span>
         <button type="button" class="btn" id="nf-sem">Nota sem entrada no estoque</button><button type="button" class="btn prim" id="nf-ok">Confirmar entrada</button></div>
@@ -173,6 +173,7 @@ rota('/almox/notas/ver', async tela => {
       try { const [n] = await api.inserir('almox_itens', [{ descricao: r.descricao, categoria: r.categoria, unidade: r.unidade, referencia: r.referencia || null }]);
         estado.cache.almox_itens = null; await salvar(lid, { almox_item_id: n.id }); aviso('Item cadastrado' + (n.codigo ? ' (' + n.codigo + ')' : '') + ' e vinculado.'); recarregar(); } catch (err) { falha(err); } });
   });
+  $$('[data-todas]', tela).forEach(b => b.onclick = async () => { try { await api.alterar('almox_nf_entrada_itens', `entrada_id=eq.${id}&ativo=is.true&destino=eq.pendente`, { destino: b.dataset.todas, atualizado_em: new Date().toISOString() }); recarregar(); } catch (err) { falha(err); } });
   $('#nf-ler')?.addEventListener('click', async ev => { ev.target.disabled = true; ev.target.textContent = 'Lendo…';
     try { const r = await nfLerDocs(ent[0], ent[1]);
       if (!r) { aviso('Não encontrei XML nem DANFE com texto nos anexos (foto ou PDF escaneado). Inclua as linhas manualmente.'); return recarregar(); }
