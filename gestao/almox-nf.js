@@ -4,6 +4,9 @@
 // e, quando a peça já foi aplicada, informa a OS. Ao confirmar: entrada no estoque e saída na OS (lançamento retroativo).
 const NF_DEST = { pendente: ['A classificar', ''], estoque: ['Estoque', 'verde'], consumo: ['Consumo direto', 'azul'], servico: ['Serviço', 'cinza'], patrimonio: ['Patrimônio / ferramental', 'amarelo'] };
 const NF_ST = { rascunho: ['Em conferência', 'amarelo'], confirmada: ['Confirmada', 'verde'], sem_estoque: ['Sem entrada no estoque', 'cinza'], servico: ['Serviço · fora do almoxarifado', 'cinza'] };
+// categorias do almoxarifado: a mesma lista aqui e em Itens e estoque
+const ALMOX_CATS = ['Peças', 'Pneus e rodas', 'Óleos e lubrificantes', 'Filtros', 'EPI', 'Uniforme', 'Material de segurança', 'Consumíveis', 'Ferramentas', 'Escritório', 'Limpeza', 'Copa e cozinha', 'Outros'];
+if (typeof CATEG_ALMOX !== 'undefined') CATEG_ALMOX.splice(0, CATEG_ALMOX.length, ...ALMOX_CATS);
 const nfQ = v => (Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 const nfCss = () => { if (document.getElementById('nf-css')) return; document.head.insertAdjacentHTML('beforeend', `<style id="nf-css">
   .nf-itens td{vertical-align:middle}.nf-itens select,.nf-itens input{font-size:13px;padding:5px 6px;max-width:100%}.nf-itens .nf-desc{min-width:240px}
@@ -275,7 +278,7 @@ rota('/almox/notas/ver', async tela => {
     tr.querySelector('[data-rem]')?.addEventListener('click', async () => { await salvar(lid, { ativo: false }); recarregar(); });
     tr.querySelector('[data-volta]')?.addEventListener('click', async () => { await salvar(lid, { ativo: true }); recarregar(); });
     tr.querySelector('[data-novo]')?.addEventListener('click', async () => {
-      const cats = [...new Set(['Peças', 'EPI', 'Uniforme', 'Filtros', 'Óleos e lubrificantes', 'Pneus e rodas', 'Material de segurança', ...its.map(i => i.categoria)])];
+      const cats = [...new Set([...ALMOX_CATS, ...its.map(i => i.categoria).filter(Boolean)])];
       const r = await modal(`<form><h2>Cadastrar item no almoxarifado</h2><div class="form">
         <label class="campo largo">Descrição *<input name="descricao" required value="${esc(l.descricao_nf)}"></label>
         <label class="campo">Categoria *<select name="categoria" required>${cats.map(c => `<option${c === (/C\.?A\.? ?\d|LUVA|BOTINA|CAPACETE|OCULOS|ÓCULOS|ABAFADOR|PERNEIRA|CAPUZ/i.test(l.descricao_nf) ? 'EPI' : /CAL[ÇC]A|CAMISETA|CAMISA/i.test(l.descricao_nf) ? 'Uniforme' : 'Peças') ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
