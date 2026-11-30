@@ -35,7 +35,9 @@ async function nfLerDocs(entidade, id) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   let nfse = null;
-  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+([^\s\d,]{1,5})\s+([\d.]+,\d+)\s+([\d.]+,\d+)\s+([\d.]+,\d+)(?:\s+([\d.]+,\d+))?/;
+  // linha de produto do DANFE: código, descrição, NCM (8 dígitos), CST/CSOSN, CFOP, unidade e, depois, os números da linha;
+  // quantidade × unitário = total é procurado entre os números (cada emissor põe colunas extras: volume, desconto, unitário c/ desc.)
+  const re = /^(\S+)\s+(?:(.+?)\s+)?(\d{8})\s+(?:(\d{3,4})\s+)?(\d\.?\d{3})\s+([^\s\d,]{1,5})\s+(.+)$/;
   for (const a of an.filter(x => /pdf/i.test(x.tipo_mime))) {
     const doc = await pdfjsLib.getDocument({ data: await (await blobAnexo(a)).arrayBuffer() }).promise; let t = '';
     for (let p = 1; p <= Math.min(doc.numPages, 6); p++) { const c = await (await doc.getPage(p)).getTextContent(), L = {};
@@ -44,8 +46,11 @@ async function nfLerDocs(entidade, id) {
     if (/DANFSe|Documento Auxiliar da NFS-e|NOTA FISCAL DE SERVI[ÇC]OS? ELETR/i.test(t)) { nfse = nfse || { leitura: 'nfs-e', servico: true, nf: (t.match(/N[ÚU]MERO DA NFS-e\s+(\d+)/i) || [])[1] || null }; continue; }
     if (!/DANFE|DOCUMENTO AUXILIAR DA NOTA/i.test(t)) continue;
     const it = [], Ls = t.split('\n');
-    Ls.forEach((l, k) => { const m = l.match(re); if (!m) return; let q = num(m[7]), vu = num(m[8]), vt = num(m[9]);
-      if (Math.abs(q * vu - vt) > 0.05 && m[10] && Math.abs(q * vu - num(m[10])) <= 0.05) vt = num(m[10]);
+    Ls.forEach((l, k) => { const m = l.match(re); if (!m) return; const ns = m[7].split(/\s+/).filter(x => /^\d[\d.]*(,\d+)?$/.test(x)).map(num); let q, vu, vt;
+      achou: for (let i = 0; i < Math.min(ns.length, 4); i++) for (let j = i + 1; j <= i + 2 && j < ns.length; j++) for (let x = j + 1; x <= j + 2 && x < ns.length; x++)
+        if (ns[x] > 0 && Math.abs(ns[i] * ns[j] - ns[x]) <= Math.max(0.05, ns[x] * 0.0005)) { q = ns[i]; vu = ns[j]; vt = ns[x]; break achou; }
+      if (q == null) return;
+
       it.push({ linha: it.length + 1, codigo_fornecedor: m[1], descricao_nf: (m[2] || Ls[k - 1] || '').trim(), ncm: m[3], unidade: m[6], quantidade: q, valor_unitario: vu, valor_total: vt }); });
     if (it.length) { const ch = (t.replace(/[ .\-\/]/g, '').match(/(?<!\d)(\d{44})(?!\d)/) || [])[1]; return { leitura: 'pdf', chave: ch || null, itens: it }; }
   }
