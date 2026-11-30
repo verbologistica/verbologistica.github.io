@@ -3,7 +3,7 @@
 // A conferência (Ana / administrador) classifica cada linha — estoque, consumo direto ou serviço —, vincula ao item do cadastro
 // e, quando a peça já foi aplicada, informa a OS. Ao confirmar: entrada no estoque e saída na OS (lançamento retroativo).
 const NF_DEST = { pendente: ['A classificar', ''], estoque: ['Estoque', 'verde'], consumo: ['Consumo direto', 'azul'], servico: ['Serviço', 'cinza'], patrimonio: ['Patrimônio / ferramental', 'amarelo'] };
-const NF_ST = { rascunho: ['Em conferência', 'amarelo'], confirmada: ['Confirmada', 'verde'], sem_estoque: ['Sem entrada no estoque', 'cinza'], servico: ['Serviço · fora do almoxarifado', 'cinza'] };
+const NF_ST = { rascunho: ['Em conferência', 'amarelo'], confirmada: ['Confirmada', 'verde'], sem_estoque: ['Sem entrada no estoque', 'cinza'], servico: ['Serviço · fora do almoxarifado', 'cinza'], cancelada: ['Processo cancelado', 'vermelho'] };
 // categorias do almoxarifado: a mesma lista aqui e em Itens e estoque
 const ALMOX_CATS = ['Peças', 'Pneus e rodas', 'Óleos e lubrificantes', 'Filtros', 'EPI', 'Uniforme', 'Material de segurança', 'Consumíveis', 'Ferramentas', 'Escritório', 'Limpeza', 'Copa e cozinha', 'Outros'];
 if (typeof CATEG_ALMOX !== 'undefined') CATEG_ALMOX.splice(0, CATEG_ALMOX.length, ...ALMOX_CATS);
@@ -142,7 +142,7 @@ rota('/almox/notas', async tela => {
   if (falt.length && tem('administrador')) { try {
     await api.inserir('almox_nf_entradas', falt.map(f => ({ faturamento_id: f.id, pedido_id: f.pedido_id, fornecedor_id: f.pedidos?.fornecedor_id || null, nf_numero: f.numero_documento || null, valor_nf: f.valor, data_emissao: f.data_emissao, status: rcSoServico(f.pedidos?.itens) ? 'servico' : 'rascunho' })));
     return ROTAS['/almox/notas'](tela); } catch (err) { console.warn(err); } }
-  E = E.filter(e => e.status !== 'servico');
+  E = E.filter(e => !['servico', 'cancelada'].includes(e.status));
   const forn = id => { const f = F.find(x => x.id === id); return f ? (f.nome_fantasia || f.razao_social) : '—'; };
   E.sort((a, b) => String(a.pedido_faturamentos?.numero).localeCompare(String(b.pedido_faturamentos?.numero)));
   const cont = (e, d) => I.filter(i => i.entrada_id === e.id && i.destino === d).length;
@@ -402,6 +402,52 @@ rota('/almox/rec-pedidos', async tela => {
     try { const x = await api.rpc('almox_receber_pedidos', { p_pedidos: ids, p_data: d });
       await modal(`<div><h2>Pronto</h2><p><b>${x.recebidos}</b> pedido(s) recebido(s).</p>${x.erros.length ? `<p style="color:#C0392B"><b>${x.erros.length} não foram:</b></p><ul>${x.erros.map(e => `<li><b>${esc(e.pedido)}</b>: ${esc(e.erro)}</li>`).join('')}</ul>` : ''}<div class="rodape"><button type="button" class="btn prim" data-fechar>Fechar</button></div></div>`);
       ROTAS['/almox/rec-pedidos'](tela); } catch (err) { falha(err); at(); } };
+});
+
+// ===== Cancelar o processo de compra inteiro (no pedido) + informe por setor =====
+{ const orig = ROTAS['/compras/pedidos/ver/:id'];
+  if (orig && !orig.__proc) { const nova = async (tela, id) => { await orig(tela, id);
+      if (!tem('administrador')) return;
+      const p = await api.um('pedidos', `id=eq.${id}&select=status,numero`).catch(() => null); if (!p || p.status === 'cancelado') return;
+      const ac = $('.topo .acoes', tela); if (!ac || $('#proc-cancelar', tela)) return;
+      ac.insertAdjacentHTML('afterbegin', '<button class="btn perigo" id="proc-cancelar" title="Desfaz estoque, recebimento, nota, título e pedido, na ordem certa">Cancelar processo inteiro</button>');
+      $('#proc-cancelar', tela).onclick = () => procCancelar(id, p.numero); };
+    nova.__proc = true; rota('/compras/pedidos/ver/:id', nova); } }
+const procSec = (t, linhas) => linhas.length ? `<div class="cartao" style="margin:8px 0"><h3 style="margin:0 0 6px">${t}</h3><ul style="margin:0;padding-left:18px">${linhas.map(l => `<li>${l}</li>`).join('')}</ul></div>` : '';
+const procSecoes = v => [
+  procSec('Compras', [`Pedido <b>${esc(v.pedido.numero)}</b> (${esc(v.pedido.fornecedor || '')}, ${brl(v.pedido.valor)}) cancelado`, v.pedido.cotacao ? `Cotação ${esc(v.pedido.cotacao)} cancelada` : '', v.pedido.requisicao ? `Requisição ${esc(v.pedido.requisicao)} cancelada — solicitante ${esc(v.pedido.solicitante || '')} avisado` : ''].filter(Boolean)),
+  procSec('Financeiro', v.documentos.map(d => `${esc((d.tipo || 'Documento') + ' ' + (d.documento || ''))} (${esc(d.numero)}, ${brl(d.valor)}) cancelado${d.titulo ? ` · título <b>${esc(d.titulo)}</b> cancelado` : ''}`)),
+  procSec('Almoxarifado', [...v.recebimentos.map(r => `Recebimento ${esc(r.numero || '')} de ${r.data ? dataBR(r.data) : '—'} cancelado`), ...v.estoque.map(x => `Sai do estoque: ${esc(x.item)} — ${nfQ(x.quantidade)} ${esc(x.unidade || '')} (${brl(x.valor)})`), ...v.conferencias.map(c => `Conferência da nota ${esc(c.nota || '—')} cancelada`)]),
+  procSec('Patrimônio', v.patrimonio.map(b => `Bem baixado: ${esc(b.bem)} (${brl(b.valor)})`)),
+  procSec('Manutenção', v.os.map(o => `Peça retirada da ${esc(o.os)}: ${esc(o.peca)} (${nfQ(o.quantidade)})`))].join('');
+async function procCancelar(id, numero) {
+  let v; try { v = await api.rpc('processo_cancelar_previa', { p_pedido: id }); } catch (err) { return falha(err); }
+  const bloq = v.bloqueios || [];
+  const r = await modal(`<form><h2>Cancelar o processo inteiro · ${esc(numero)}</h2>
+    <p>Tudo é desfeito de trás para frente, sem apagar nada (fica o registro com o motivo). Cada setor impactado recebe um aviso com o informe abaixo.</p>
+    ${bloq.length ? `<div class="cartao" style="border-left:4px solid #EB5757"><b>Ainda não dá para cancelar:</b><ul style="margin:6px 0 0;padding-left:18px">${bloq.map(b => `<li><b>${esc(b.setor)}:</b> ${esc(b.motivo)}</li>`).join('')}</ul></div>` : ''}
+    ${procSecoes(v)}
+    ${bloq.length ? '' : '<div class="form"><label class="campo largo">Motivo *<input name="motivo" required placeholder="ex.: compra lançada errada desde a requisição"></label></div>'}
+    <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button>${bloq.length ? '' : '<button class="btn perigo">Cancelar tudo</button>'}</div></form>`);
+  if (!r?.motivo) return;
+  try { const x = await api.rpc('processo_cancelar', { p_pedido: id, p_motivo: r.motivo }); aviso('Processo cancelado. Setores avisados.'); location.hash = '#/compras/cancelamento?id=' + x.informe; } catch (err) { falha(err); }
+}
+// informe do cancelamento (papel timbrado da Verbo; "PDF da tela" para imprimir/enviar)
+rota('/compras/cancelamento', async tela => {
+  const id = estado.params.get('id');
+  const c = await api.um('processo_cancelamentos', `id=eq.${id}&select=*`).catch(() => null);
+  if (!c) { tela.innerHTML = '<div class="cartao vazio">Informe não encontrado ou sem acesso.</div>'; return; }
+  const quem = c.criado_por ? (await api.um('usuarios', `id=eq.${c.criado_por}&select=nome`).catch(() => null))?.nome : '';
+  const v = c.detalhe;
+  tela.innerHTML = `<div class="pl-wrap" style="max-width:900px">
+    <div style="position:relative;height:120px;border-radius:10px 10px 0 0;background:url(doc-cabecalho.jpg) center/cover"><img src="doc-logo.png" style="position:absolute;left:24px;top:30px;height:56px">
+      <div style="position:absolute;right:24px;top:30px;color:#fff;text-align:right"><div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;opacity:.9">Informe aos setores</div><div style="font-size:22px;font-weight:700">Cancelamento de processo de compra</div></div></div>
+    <div class="cartao" style="border-radius:0 0 10px 10px;margin-top:0">
+      <p><b>Pedido ${esc(v.pedido.numero)}</b> · ${esc(v.pedido.fornecedor || '')} · ${brl(v.pedido.valor)}<br>
+      Cancelado em ${new Date(c.criado_em).toLocaleString('pt-BR')}${quem ? ' por ' + esc(quem) : ''}.<br><b>Motivo:</b> ${esc(c.motivo)}</p>
+      <p class="muted">Nada foi apagado: cada lançamento foi cancelado ou estornado com este motivo e continua no histórico.</p>
+      ${procSecoes(v)}
+    </div><div style="height:8px;background:url(doc-rodape.jpg) center/cover;border-radius:0 0 6px 6px"></div></div>`;
 });
 
 // menu do almoxarifado: uma entrada só — "Compras a receber" (sai "Entrada de material", que duplicava, e "Entrada por nota fiscal")
