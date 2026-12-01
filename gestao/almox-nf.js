@@ -409,6 +409,8 @@ rota('/almox/rec-pedidos', async tela => {
   if (orig && !orig.__proc) { const nova = async (tela, id) => { await orig(tela, id);
       if (!tem('administrador')) return;
       const p = await api.um('pedidos', `id=eq.${id}&select=status,numero`).catch(() => null); if (!p || p.status === 'cancelado') return;
+      const [fs, rs, es] = await Promise.all([api.listar('pedido_faturamentos', `pedido_id=eq.${id}&status=eq.registrado&select=id&limit=1`).catch(() => []), api.listar('recebimentos', `pedido_id=eq.${id}&cancelado_em=is.null&status=neq.cancelado&select=id&limit=1`).catch(() => []), api.listar('almox_nf_entradas', `pedido_id=eq.${id}&status=neq.cancelada&select=id&limit=1`).catch(() => [])]);
+      if (!fs.length && !rs.length && !es.length) return;   // sem nota, recebimento ou estoque: basta o "Cancelar compra"
       const ac = $('.topo .acoes', tela); if (!ac || $('#proc-cancelar', tela)) return;
       ac.insertAdjacentHTML('afterbegin', '<button class="btn perigo" id="proc-cancelar" title="Desfaz estoque, recebimento, nota, título e pedido, na ordem certa">Cancelar processo inteiro</button>');
       $('#proc-cancelar', tela).onclick = () => procCancelar(id, p.numero); };
