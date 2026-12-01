@@ -425,6 +425,17 @@ async function moPdf(o, D) {
 
 // ===================== Alerta de OS atrasada (pisca e apita) =====================
 let _moAudio = null;
+// pausar o som do alerta por 10 min (Ana, 01/12/2026) — vale para este navegador, o aviso continua na tela
+let _moMudo = 0; try { _moMudo = Number(localStorage.getItem('vg-mo-mudo')) || 0; } catch (e) { }
+const moHora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function moMudoBotao(el) {
+  const pausado = Date.now() < _moMudo;
+  el.insertAdjacentHTML('beforeend', ` <button type="button" id="mo-mudo" style="margin-left:12px;padding:3px 10px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer">${pausado ? '🔇 Som pausado até ' + moHora(_moMudo) + ' · reativar' : '🔕 Pausar som 10 min'}</button>`);
+  el.querySelector('#mo-mudo').onclick = ev => { ev.preventDefault(); ev.stopPropagation();
+    _moMudo = Date.now() < _moMudo ? 0 : Date.now() + 10 * 6e4;
+    try { localStorage.setItem('vg-mo-mudo', String(_moMudo)); } catch (e) { }
+    el.querySelector('#mo-mudo').remove(); moMudoBotao(el); };
+}
 document.addEventListener('click', () => { if (!_moAudio) try { _moAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } }, { once: true, capture: true });
 function moBip() { try { if (!_moAudio) return; const a = _moAudio; a.resume?.(); [0, 0.35, 0.7].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = 880;
   g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + 0.2); }); } catch (e) { } }
@@ -436,6 +447,7 @@ async function moAlertaChecar() {
   if (!el) { el = document.createElement('div'); el.id = 'mo-alerta'; document.body.append(el); }
   const h = p => { const m = Math.round((Date.now() - new Date(p)) / 6e4); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h'; };
   el.innerHTML = `⏰ ${xs.length === 1 ? 'OS atrasada' : xs.length + ' OS atrasadas'}: ${xs.map(x => `<a href="#/manut/os/ver/${x.id}">${esc(x.numero)} · ${esc(x.frota || '')} (há ${h(x.previsao)})</a>`).join(' · ')} — libere ou repactue o prazo com justificativa.`;
-  moBip();
+  moMudoBotao(el);
+  if (Date.now() >= _moMudo) moBip();
 }
 setInterval(moAlertaChecar, 60000); setTimeout(moAlertaChecar, 8000);
