@@ -511,11 +511,16 @@ async function moAlertaChecar() {
   if (!estado.usuario || !tem('administrador', 'manutencao')) return;
   let xs = []; try { xs = await api.rpc('manut_os_atrasadas'); } catch (e) { return; }
   let el = document.getElementById('mo-alerta');
-  if (!xs?.length) { el?.remove(); return; }
+  if (!xs?.length) { el?.remove(); moAlertaPos(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'mo-alerta'; document.body.append(el); }
   const h = p => { const m = Math.round((Date.now() - new Date(p)) / 6e4); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h'; };
-  el.innerHTML = `⏰ ${xs.length === 1 ? 'OS atrasada' : xs.length + ' OS atrasadas'}: ${xs.map(x => `<a href="#/manut/os/ver/${x.id}">${esc(x.numero)} · ${esc(x.frota || '')} (há ${h(x.previsao)})</a>`).join(' · ')} — libere ou repactue o prazo com justificativa.`;
-  moMudoBotao(el);
+  el.innerHTML = `<span style="flex:1 1 320px;min-width:0">⏰ ${xs.length === 1 ? 'OS atrasada' : xs.length + ' OS atrasadas'}: ${xs.slice(0, 3).map(x => `<a href="#/manut/os/ver/${x.id}">${esc(x.numero)} · ${esc(x.frota || '')} (há ${h(x.previsao)})</a>`).join(' · ')}${xs.length > 3 ? ` · <a href="#/manut/os">e mais ${xs.length - 3}</a>` : ''} — libere ou repactue o prazo com justificativa.</span>`;
+  moMudoBotao(el); moAlertaPos();
   if (Date.now() >= _moMudo) moBip();
 }
 setInterval(moAlertaChecar, 60000); setTimeout(moAlertaChecar, 8000);
+// a faixa fica só sobre a área de conteúdo (não cobre o menu) e empurra a tela para baixo: não tampa título, Voltar nem botões (Ana, 01/12/2026)
+function moAlertaPos() { const el = document.getElementById('mo-alerta'), m = document.querySelector('main.conteudo'); if (!m) return;
+  if (!el) { m.style.paddingTop = ''; return; }
+  el.style.left = Math.max(0, Math.round(m.getBoundingClientRect().left)) + 'px'; m.style.paddingTop = (el.offsetHeight + 20) + 'px'; }
+window.addEventListener('resize', moAlertaPos); window.addEventListener('hashchange', () => setTimeout(moAlertaPos, 60));
