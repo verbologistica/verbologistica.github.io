@@ -101,11 +101,17 @@ async function moForm(tela, o = null) {
   if (!editaManut()) { tela.innerHTML = '<div class="cartao vazio">Somente a manutenção abre e edita OS.</div>'; return; }
   const [eqs, fs] = await Promise.all([api.listar('equipamentos', 'select=id,codigo_frota,tipo,tipo_outro,marca,modelo,km_atual,comps:veiculos(id,placa,ordem,descricao_composicao,ativo)&ativo=eq.true&order=codigo_frota'),
     cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social')]);
+  // frotas desativadas: OS retroativa só para manter o histórico, dentro do período em que a frota estava ativa (Ana, 01/12/2026)
+  const des = ((await api.rpc('manut_frotas_desativadas').catch(() => [])) || []).map(e => ({ ...e, _des: true })); eqs.push(...des);
   const eqSel = o?.equipamento_id || estado.params.get('eq') || '';
+  const perTxt = e => `${dataBR((e.periodo?.inicio || '').slice(0, 10))} a ${dataHoraBR(e.periodo?.fim)}`;
+  const eqOpt = e => `<option value="${e.id}" ${e.id === eqSel ? 'selected' : ''}>${e._des ? '⛔ DESATIVADA · ' : ''}${esc(e.codigo_frota || '')} · ${esc(nomeTipoEq(e))} · ${esc((e.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem).map(c => c.placa).join(' · '))}${e._des ? ' · ativa de ' + perTxt(e) : ''}</option>`;
   const tipo = o?.tipo && MO_TIPOS[o.tipo] ? o.tipo : MO_TIPOS[estado.params.get('tipo')] ? estado.params.get('tipo') : 'corretiva';
   tela.innerHTML = `<div class="topo"><div><h1>${o ? 'Editar abertura · ' + esc(o.numero) : 'Nova ordem de serviço'}</h1><p class="sub">Campos com * são obrigatórios. Depois de abrir, descreva o problema de cada unidade e lance os serviços.</p></div></div>
     <form id="f-mo"><div class="cartao"><h2>Equipamento</h2><div class="form">
-      <label class="campo largo">Frota *<select name="equipamento_id" required><option value="">Selecione…</option>${eqs.map(e => `<option value="${e.id}" ${e.id === eqSel ? 'selected' : ''}>${esc(e.codigo_frota || '')} · ${esc(nomeTipoEq(e))} · ${esc((e.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem).map(c => c.placa).join(' · '))}</option>`).join('')}</select></label>
+      <label class="campo largo">Frota *<select name="equipamento_id" required><option value="">Selecione…</option>${eqs.map(eqOpt).join('')}</select>
+        <span class="muted" style="font-size:12px">Frota desativada aparece no fim da lista (⛔) só para lançar o histórico.</span></label>
+      <div class="largo" id="mo-per" hidden></div>
       <div class="campo largo"><span>Unidades afetadas *</span><div id="mo-unis" class="mo-chips"></div></div></div></div>
     <div class="cartao"><h2>Atendimento</h2><div class="form">
       <div class="campo largo"><span>Tipo de serviço *</span><div class="mo-chips">${Object.entries(MO_TIPOS).map(([k, t]) => `<label><input type="radio" name="tipo" value="${k}" ${k === tipo ? 'checked' : ''}>${t}</label>`).join('')}</div></div>
@@ -124,11 +130,14 @@ async function moForm(tela, o = null) {
         <span class="muted" style="font-size:12px">Não encontrou? Peça ao financeiro para cadastrar o fornecedor (Cadastros › Fornecedores).</span></label></div></div>
     <div class="cartao"><div class="acoes"><button class="btn prim">${o ? 'Salvar' : 'Abrir OS'}</button><a class="btn" href="javascript:history.back()">Cancelar</a></div></div></form>`;
   const f = $('#f-mo');
-  const unis = () => { const e = eqs.find(x => x.id === f.equipamento_id.value), cs = (e?.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem);
+  const unis = () => { const e = eqs.find(x => x.id === f.equipamento_id.value), cs = (e?.comps || []).filter(c => c.ativo || e._des).sort((a, b) => a.ordem - b.ordem);
     $('#mo-unis').innerHTML = cs.length ? (cs.length > 1 ? `<label><input type="checkbox" id="mo-todas">Todas</label>` : '') + cs.map(c => `<label><input type="checkbox" name="u_${c.id}" ${(o?.unidades || []).includes(c.id) || cs.length === 1 ? 'checked' : ''}>${esc(moUni(c))}</label>`).join('') : '<span class="muted">Selecione a frota.</span>';
     $('#mo-todas')?.addEventListener('change', ev => $$('#mo-unis input[name^=u_]').forEach(i => (i.checked = ev.target.checked)));
     const cl = moClasse(e?.tipo); $('#b-km').hidden = cl === 'reboque'; f.km_entrada.required = cl !== 'reboque' && !!e;
-    if (e && cl !== 'reboque' && !f.km_entrada.value && e.km_atual != null) f.km_entrada.placeholder = 'último: ' + Number(e.km_atual).toLocaleString('pt-BR'); };
+    if (e && cl !== 'reboque' && !f.km_entrada.value && e.km_atual != null) f.km_entrada.placeholder = 'último: ' + Number(e.km_atual).toLocaleString('pt-BR');
+    const per = $('#mo-per'); per.hidden = !e?._des;
+    if (e?._des) { per.innerHTML = `<div class="cartao" style="border-left:4px solid #E2B93B;margin:0"><b>Frota desativada.</b> Esta OS é só para o histórico. Abertura, previsão e liberação precisam estar entre <b>${perTxt(e)}</b>, período em que a frota estava ativa.</div>`;
+      if (!o) { f.aberta_em.value = ''; f.previsao_liberacao.value = ''; } f.equipamento_parado.checked = false; } };
   const vis = () => { const t = f.querySelector('[name=tipo]:checked')?.value, sos = f.querySelector('[name=atendimento]:checked')?.value === 'sos', ext = f.querySelector('[name=oficina]:checked')?.value === 'externa';
     $('#b-atd').hidden = t !== 'corretiva'; if ($('#b-prev')) $('#b-prev').hidden = t !== 'preventiva'; $('#b-sos1').hidden = !(t === 'corretiva' && sos) || $('#b-km').hidden; /* carreta/semirreboque não tem hodômetro */ $('#b-forn').hidden = !(ext || t === 'inspecao'); };
   const prevSel = o ? (await api.listar('manut_os_planos', `os_id=eq.${o.id}&ativo=eq.true&select=plano_equipamento_id`).catch(() => [])).map(x => x.plano_equipamento_id) : estado.params.get('pe') ? [estado.params.get('pe')] : null;
@@ -140,6 +149,9 @@ async function moForm(tela, o = null) {
     if (d.tipo === 'preventiva' && typeof mpCarregarPlanos === 'function' && !pes.length) return aviso(Number($('#mo-planos')?.dataset.n) ? 'Preventiva: marque o(s) plano(s) que serão executados.' : 'Este equipamento não está em nenhum plano preventivo: cadastre ou aplique o plano antes (Manutenção › Preventivas › Planos).', true);
     if (!us.length) return aviso('Marque ao menos uma unidade afetada.', true);
     if (new Date(d.previsao_liberacao) <= new Date(d.aberta_em)) return aviso('A previsão de liberação precisa ser depois da abertura.', true);
+    if (eq?._des) { const ini = new Date((eq.periodo?.inicio || '').slice(0, 10) + 'T00:00:00-03:00'), fim = new Date(eq.periodo?.fim);
+      if (new Date(d.aberta_em) < ini || new Date(d.aberta_em) > fim) return aviso(`Não dá para abrir: a frota ${eq.codigo_frota} estava ativa de ${perTxt(eq)}. A abertura precisa estar dentro desse período.`, true);
+      if (new Date(d.previsao_liberacao) > fim) return aviso(`Não dá para abrir: a frota ${eq.codigo_frota} foi desativada em ${dataHoraBR(eq.periodo.fim)}. A previsão de liberação precisa ser até essa data.`, true); }
     const kmn = v => v ? Number(soDigitos(v)) : null, cl = moClasse(eq?.tipo);
     const dados = { equipamento_id: d.equipamento_id, unidades: us, veiculo_id: us.length === 1 ? us[0] : null, tipo: d.tipo, atendimento: d.tipo === 'corretiva' ? d.atendimento : null,
       km_sos_inicial: d.tipo === 'corretiva' && d.atendimento === 'sos' && cl !== 'reboque' ? kmn(d.km_sos_inicial) : null,
@@ -398,7 +410,7 @@ async function moPdf(o, D) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
   const E = (await empresasL().catch(() => []))[0] || {}, IMG = await imagensTimbrado(false);
-  const ANX = await api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${o.id}&cancelado_em=is.null&select=caminho_arquivo,nome_original,tipo_mime,descricao,criado_em&order=criado_em`).catch(() => []);
+  const ANX = await api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${o.id}&cancelado_em=is.null&select=caminho_arquivo,nome_original,tipo_mime,descricao,enviado_em&order=enviado_em`).catch(() => []);
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, TOPO = 40, BASE = 268, W = MR - ML;
   const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222], creme: [246, 239, 220], fundo: [244, 247, 246] };
   const feitas = new Set(), moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, E, IMG); } };
@@ -450,7 +462,7 @@ async function moPdf(o, D) {
     if (docs.length) tab(['Documento do terceiro', 'Inclui peças lançadas', 'Inclui o serviço', 'Conferido por'], docs.map(d => [(d.arquivos || []).join(', '), d.pecas ? 'Sim' : 'Não', d.servico ? 'Sim' : 'Não', `${d.por || ''} · ${dataHoraBR(d.em)}`])); }
   if (o.tipo === 'inspecao') { sec('Inspeção'); tab(['Empresa', 'Cobrança', 'Valor do retrabalho'], [[o.forn?.razao_social || '—', MO_COBR[o.inspecao_cobranca] || '—', o.valor_retrabalho ? brl(o.valor_retrabalho) : '—']]); }
   if (D.prz.length) { sec('Prazo repactuado'); tab(['Em', 'De', 'Para', 'Justificativa'], D.prz.map(p => [dataHoraBR(p.em), dataHoraBR(p.anterior), dataHoraBR(p.nova), p.justificativa])); }
-  sec('Liberação'); precisa(44);
+  precisa(56); sec('Liberação');
   const ass = (x, rot, cid, img) => { if (img) { try { doc.addImage(img, 'PNG', x, y, 70, 22); } catch (e) { } } doc.setDrawColor(...C.texto); doc.line(x, y + 24, x + 75, y + 24);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...C.texto); doc.text(D.CO[cid]?.nome || '—', x, y + 28);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...C.cinza); doc.text(`${rot}${D.CO[cid]?.matricula ? ' · mat. ' + D.CO[cid].matricula : ''}${D.CO[cid]?.cargo ? ' · ' + D.CO[cid].cargo : ''}`, x, y + 32); };
