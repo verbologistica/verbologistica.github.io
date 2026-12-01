@@ -69,26 +69,39 @@ function moAssinatura(cv) {
 
 // ===================== Lista de OS =====================
 rota('/manut/os', async tela => {
-  const sts = pLista('status', 'abertas'), st = sts[0], eqs_ = pLista('eq'), tipos = pLista('tipo'), vals = pLista('validacao');
+  const P = estado.params, per = P.get('per') === 'encerramento' ? 'encerramento' : 'abertura', de = P.get('de') || '', ate = P.get('ate') || '';
+  const sts = pLista('status', de || ate || P.get('os') ? 'todas' : 'abertas'), st = sts[0], eqs_ = pLista('eq'), tipos = pLista('tipo'), vals = pLista('validacao'), oss_ = pLista('os'), forns_ = pLista('forn');
   let filtro = 'ativo=eq.true';
   if (!temTodos(sts)) filtro += '&' + filtroOu(sts.map(s => s === 'abertas' ? 'status=not.in.(concluida,cancelada)' : 'status=eq.' + s));
   if (eqs_.length) filtro += '&equipamento_id=in.(' + eqs_.join(',') + ')'; if (tipos.length) filtro += '&tipo=in.(' + tipos.join(',') + ')'; if (vals.length) filtro += '&validacao=in.(' + vals.join(',') + ')';
-  const [os, eqs] = await Promise.all([api.listar('manut_os', `${filtro}&select=*,eq:equipamentos(codigo_frota,tipo,tipo_outro,marca,modelo),forn:fornecedores(razao_social)&order=aberta_em.desc.nullslast,criado_em.desc&limit=400`), eqsAtivos()]);
+  // filtros por OS, terceiro e período de abertura ou de encerramento (Ana, 01/12/2026)
+  if (oss_.length) filtro += '&id=in.(' + oss_.join(',') + ')'; if (forns_.length) filtro += '&fornecedor_id=in.(' + forns_.join(',') + ')';
+  const colPer = per === 'encerramento' ? 'concluida_em' : 'aberta_em';
+  if (de) filtro += `&${colPer}=gte.${de}T00:00:00-03:00`; if (ate) filtro += `&${colPer}=lte.${ate}T23:59:59-03:00`;
+  const [os, eqs] = await Promise.all([api.listar('manut_os', `${filtro}&select=*,eq:equipamentos(codigo_frota,tipo,tipo_outro,marca,modelo),forn:fornecedores(razao_social)&order=aberta_em.desc.nullslast,criado_em.desc&limit=400`),
+    api.listar('equipamentos', 'select=id,codigo_frota,tipo,tipo_outro,marca,modelo,ativo&order=codigo_frota')]);
+  const todasOS = await api.listar('manut_os', 'ativo=eq.true&select=id,numero,fornecedor_id,forn:fornecedores(razao_social,nome_fantasia)&order=numero.desc&limit=3000').catch(() => []);
+  const fornsOS = [...new Map(todasOS.filter(x => x.fornecedor_id).map(x => [x.fornecedor_id, x.forn?.nome_fantasia || x.forn?.razao_social || ''])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   const atr = os.filter(o => o.previsao_liberacao && !['concluida', 'cancelada'].includes(o.status) && new Date(o.previsao_liberacao) < new Date()).length;
   tela.innerHTML = `
     <div class="topo"><div><h1>Ordens de serviço</h1><p class="sub">${os.length} OS${atr ? ` · <b style="color:#C62828">${atr} atrasada(s)</b>` : ''}</p></div><div class="acoes"><button type="button" class="btn" id="mo-app">📲 App do mecânico</button>${editaManut() ? '<a class="btn prim" href="#/manut/os/nova">+ Nova OS</a>' : ''}</div></div>
     <form class="filtros" id="filtros">
-      <select name="status"><option value="abertas" ${st === 'abertas' ? 'selected' : ''}>Em aberto</option>${Object.entries(ST_OS).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}<option value="todas">Todas</option></select>
+      <select name="status"><option value="abertas" ${st === 'abertas' ? 'selected' : ''}>Em aberto</option>${Object.entries(ST_OS).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}<option value="todas" ${st === 'todas' ? 'selected' : ''}>Todas</option></select>
       <select name="eq"><option value="">Todas as frotas</option>${optEq(eqs, '')}</select>
       <select name="tipo"><option value="">Todos os tipos</option>${Object.entries(MO_TIPOS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
-      <select name="validacao"><option value="">Qualquer validação</option>${Object.entries(MO_VAL).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn">Filtrar</button></form>
+      <select name="validacao"><option value="">Qualquer validação</option>${Object.entries(MO_VAL).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select>
+      <select name="os"><option value="">Todas as OS</option>${todasOS.map(x => `<option value="${x.id}">${esc(x.numero || '')}</option>`).join('')}</select>
+      <select name="forn"><option value="">Todos os terceiros</option>${fornsOS.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')}</select>
+      <select name="per" data-unico title="Período por data de"><option value="abertura" ${per === 'abertura' ? 'selected' : ''}>Período de abertura</option><option value="encerramento" ${per === 'encerramento' ? 'selected' : ''}>Período de encerramento</option></select>
+      <label>De <input type="date" name="de" value="${de}"></label><label>Até <input type="date" name="ate" value="${ate}"></label>
+      <button class="btn">Filtrar</button><a class="btn" href="#/manut/os?status=todas">Limpar</a></form>
     <div class="cartao">${os.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>OS</th><th>Frota</th><th>Tipo</th><th>Problema</th><th>Abertura</th><th>Previsão de liberação</th><th>Situação</th><th>Validação</th><th class="num">Custo</th></tr></thead><tbody>
       ${os.map(o => `<tr class="clicavel" onclick="location.hash='#/manut/os/ver/${o.id}'"><td data-r="OS" class="mono"><b>${esc(o.numero || '')}</b></td><td data-r="Frota">${esc(o.eq?.codigo_frota || '')}${o.equipamento_parado && !['concluida', 'cancelada'].includes(o.status) ? ' <span class="tag vermelho">parado</span>' : ''}</td>
-        <td data-r="Tipo">${esc(MO_TIPOS[o.tipo] || nomeTipoOS(o.tipo))}${o.atendimento === 'sos' ? ' <span class="tag vermelho">SOS</span>' : ''}${o.oficina === 'externa' ? `<div class="muted">${esc(o.forn?.razao_social || 'terceiro')}</div>` : ''}</td>
+        <td data-r="Tipo">${esc(MO_TIPOS[o.tipo] || nomeTipoOS(o.tipo))}${o.atendimento === 'sos' ? ' <span class="tag vermelho">SOS</span>' : ''}${o.oficina === 'externa' || o.fornecedor_id ? `<div class="muted">${esc(o.forn?.razao_social || 'terceiro')}</div>` : ''}</td>
         <td data-r="Problema">${esc((o.problema || '').split('\n')[0].slice(0, 70))}</td><td data-r="Abertura">${dataHoraBR(o.aberta_em || o.criado_em)}</td>
         <td data-r="Previsão">${o.previsao_liberacao ? dataHoraBR(o.previsao_liberacao) + ' ' + moPrazo(o) : '—'}</td><td data-r="Situação">${tagSt(ST_OS, o.status)}</td>
         <td data-r="Validação">${o.validacao ? tagSt(MO_VAL, o.validacao) : '—'}</td><td data-r="Custo" class="num">${brl(Number(o.custo_total || 0) + Number(o.valor_terceiro || 0))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma OS.</div>'}</div>`;
-  $('#filtros').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/manut/os?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)); };
+  $('#filtros').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); if (!d.de && !d.ate) delete d.per; location.hash = '#/manut/os?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)); };
   $('#mo-app').onclick = () => { const L = 'https://verbologistica.github.io/mecanico/';
     modal(`<div><h2>📲 App do mecânico</h2><p>Os mecânicos abrem no celular, entram com a <b>matrícula</b> e os <b>4 últimos dígitos do CPF</b> (só quem é da manutenção) e veem apenas as OS em aberto.</p>
       <p style="font-size:18px"><b class="mono">${L}</b></p><p class="muted">No celular: abrir o link e "Adicionar à tela inicial" para virar um ícone.</p>
