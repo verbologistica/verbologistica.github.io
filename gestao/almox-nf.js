@@ -456,3 +456,169 @@ rota('/compras/cancelamento', async tela => {
 { for (const h of ['#/almox/entrada', '#/almox/notas']) { const j = MENU.findIndex(m => m[1] === h); if (j >= 0) MENU.splice(j, 1); }
   const i = MENU.findIndex(m => m[1] === '#/compras/pedidos?status=a_receber');
   if (i >= 0) { MENU[i][1] = '#/almox/receber'; MENU[i][2] = RC_PERFIS; } }
+
+// ===================== Fechamento das OS de terceiro (Ana, 01/12/2026) =====================
+// OS encerrada com serviço/peça de terceiro entra sozinha em "Fechamentos da manutenção".
+// Fluxo obrigatório: conferência com a medição do fornecedor → aprovação do coordenador (e da gestão, acima do limite)
+// → pedido de compra gerado pelo sistema → documento fiscal anexado → conta a pagar.
+const MF_ST = { conferencia: ['Em conferência', 'amarelo'], aprovacao: ['Em aprovação', 'azul'], aguardando_documentos: ['Aguardando documento fiscal', 'azul'],
+  concluido: ['Concluído · no contas a pagar', 'verde'], cancelado: ['Cancelado', 'cinza'] };
+const MF_ETAPA = { coordenador: 'coordenador de manutenção', gestor: 'gestão', validacao: 'validação da diretoria' };
+const mfTag = f => `<span class="tag ${MF_ST[f.status]?.[1] || ''}">${MF_ST[f.status]?.[0] || f.status}${f.status === 'aprovacao' && f.etapa ? ' · ' + MF_ETAPA[f.etapa] : ''}</span>`;
+const mfForn = x => x ? (x.nome_fantasia || x.razao_social || '') : '';
+
+// bloco no topo de "Fechamentos da manutenção"
+{ const orig = ROTAS['/fechamentos'];
+  if (orig && !orig.__mf) { const nova = async (tela, ...a) => { await orig(tela, ...a);
+      if ((estado.params.get('setor') || '') !== 'manutencao') return;
+      const [pend, fs] = await Promise.all([tem('administrador', 'manutencao') ? api.rpc('manut_fech_pendentes').catch(() => []) : [],
+        api.listar('manut_fechamentos', 'select=*,forn:fornecedores(razao_social,nome_fantasia)&status=neq.cancelado&order=criado_em.desc&limit=60').catch(() => [])]);
+      const G = {}; (pend || []).forEach(o => { const g = G[o.fornecedor_id] = G[o.fornecedor_id] || { nome: o.fornecedor, os: [] }; g.os.push(o); });
+      const grupos = Object.entries(G);
+      const html = `<div class="cartao"><div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">OS de terceiro a fechar</h2>
+          <p class="muted" style="margin:2px 0 0">OS encerradas com serviço ou peça de terceiro entram aqui sozinhas. Confira com a medição do fornecedor e faça o fechamento.</p></div></div>
+        ${grupos.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Fornecedor</th><th class="num">OS</th><th>Liberadas de</th><th>até</th><th class="num">Valor lançado</th><th></th></tr></thead><tbody>
+          ${grupos.map(([id, g]) => `<tr><td><b>${esc(g.nome || '—')}</b></td><td class="num">${g.os.length}</td><td>${dataBR((g.os[0].liberado_em || '').slice(0, 10))}</td><td>${dataBR((g.os.at(-1).liberado_em || '').slice(0, 10))}</td>
+            <td class="num"><b>${brl(g.os.reduce((s, o) => s + Number(o.valor || 0), 0))}</b></td><td>${tem('administrador', 'manutencao') ? `<a class="btn prim peq" href="#/manut/fechamento/novo?forn=${id}">Fazer fechamento</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+          : '<div class="muted">Nenhuma OS de terceiro encerrada esperando fechamento.</div>'}</div>
+        <div class="cartao"><h2>Fechamentos de OS de terceiro</h2>${fs.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Nº</th><th>Fornecedor</th><th>Período</th><th class="num">Valor</th><th>Etapa</th><th></th></tr></thead><tbody>
+          ${fs.map(f => `<tr><td class="nowrap"><b>${esc(f.numero)}</b></td><td>${esc(mfForn(f.forn))}</td><td class="nowrap">${dataBR(f.periodo_inicio)} a ${dataBR(f.periodo_fim)}</td>
+            <td class="num">${brl(f.valor_medicao ?? f.valor_lancado)}</td><td>${mfTag(f)}</td><td><a class="btn peq" href="#/manut/fechamento/ver/${f.id}">Abrir</a></td></tr>`).join('')}</tbody></table></div>`
+          : '<div class="muted">Nenhum fechamento de OS de terceiro ainda.</div>'}</div>`;
+      const topo = $('.topo', tela); if (topo) topo.insertAdjacentHTML('afterend', html); };
+    nova.__mf = true; rota('/fechamentos', nova); } }
+
+// novo fechamento: fornecedor, período e OS (marca sozinho as OS liberadas no período)
+rota('/manut/fechamento/novo', async tela => {
+  if (!tem('administrador', 'manutencao')) { tela.innerHTML = '<div class="cartao vazio">Somente a Manutenção faz o fechamento das OS de terceiro.</div>'; return; }
+  const pend = (await api.rpc('manut_fech_pendentes').catch(err => { falha(err); return []; })) || [];
+  const forns = [...new Map(pend.map(o => [o.fornecedor_id, o.fornecedor])).entries()];
+  if (!forns.length) { tela.innerHTML = '<div class="topo"><div><h1>Fechamento de OS de terceiro</h1></div></div><div class="cartao vazio">Nenhuma OS de terceiro encerrada esperando fechamento.</div>'; return; }
+  let forn = estado.params.get('forn'); if (!forns.some(f => f[0] === forn)) forn = forns[0][0];
+  const doF = () => pend.filter(o => o.fornecedor_id === forn);
+  const ini0 = () => (doF()[0]?.liberado_em || hojeISO()).slice(0, 7) + '-01', fim0 = () => { const d = new Date(ini0() + 'T12:00:00'); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); };
+  tela.innerHTML = `<div class="topo"><div><h1>Fechamento de OS de terceiro</h1><p class="sub">Confira com a medição que o fornecedor enviou: marque as OS que ele cobrou. As desmarcadas ficam para o próximo fechamento.</p></div></div>
+    <form id="mf-f"><div class="cartao"><div class="form">
+      <label class="campo largo">Fornecedor *<select name="forn">${forns.map(([id, n]) => `<option value="${id}" ${id === forn ? 'selected' : ''}>${esc(n || '—')} (${pend.filter(o => o.fornecedor_id === id).length} OS)</option>`).join('')}</select></label>
+      <label class="campo">Período da medição — de *<input type="date" name="ini" required></label><label class="campo">até *<input type="date" name="fim" required></label></div></div>
+    <div class="cartao"><h2>OS encerradas deste fornecedor</h2><div id="mf-lista"></div></div>
+    <div class="cartao"><div class="acoes"><button class="btn prim">Criar fechamento</button><a class="btn" href="#/fechamentos?setor=manutencao">Cancelar</a></div></div></form>`;
+  const f = $('#mf-f'), marc = new Set();
+  const noPer = o => { const d = (o.liberado_em || '').slice(0, 10); return d >= f.ini.value && d <= f.fim.value; };
+  const desenhar = () => { const ls = doF(), sel = ls.filter(o => marc.has(o.id));
+    $('#mf-lista').innerHTML = `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th></th><th>OS</th><th>Frota</th><th>Liberação</th><th>Validação</th><th>Serviço</th><th class="num">Mão de obra</th><th class="num">Peças do terceiro</th><th class="num">Total</th></tr></thead><tbody>
+      ${ls.map(o => `<tr style="${marc.has(o.id) ? '' : 'opacity:.55'}"><td><input type="checkbox" data-os="${o.id}" ${marc.has(o.id) ? 'checked' : ''} style="width:18px;height:18px"></td><td class="nowrap"><a href="#/manut/os/ver/${o.id}"><b>${esc(o.numero)}</b></a></td>
+        <td>${esc(o.frota || '')}</td><td class="nowrap">${dataHoraBR(o.liberado_em)}${noPer(o) ? '' : ' <span class="tag">fora do período</span>'}</td><td>${o.validacao === 'validada' ? '<span class="tag verde">validada</span>' : `<span class="tag amarelo">${esc(o.validacao || 'pendente')}</span>`}</td>
+        <td>${esc(o.problema || '')}</td><td class="num">${brl(o.servico)}</td><td class="num">${brl(o.pecas)}</td><td class="num"><b>${brl(o.valor)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="8"><b>No fechamento: ${sel.length} OS</b> · ficam para o próximo: ${ls.length - sel.length}</td><td class="num"><b>${brl(sel.reduce((s, o) => s + Number(o.valor || 0), 0))}</b></td></tr></tfoot></table></div>`;
+    $$('#mf-lista [data-os]').forEach(c => c.onchange = () => { c.checked ? marc.add(c.dataset.os) : marc.delete(c.dataset.os); desenhar(); }); };
+  const auto = () => { marc.clear(); doF().filter(noPer).forEach(o => marc.add(o.id)); desenhar(); };
+  f.ini.value = ini0(); f.fim.value = fim0(); auto();
+  f.forn.onchange = () => { forn = f.forn.value; f.ini.value = ini0(); f.fim.value = fim0(); auto(); };
+  f.ini.onchange = f.fim.onchange = auto;
+  f.onsubmit = async e => { e.preventDefault(); if (!marc.size) return aviso('Marque as OS que o fornecedor cobrou nesta medição.', true);
+    await ocupado(e.submitter, async () => { try { const id = await api.rpc('manut_fech_criar', { p_fornecedor: forn, p_ini: f.ini.value, p_fim: f.fim.value, p_os: [...marc] });
+      aviso('Fechamento criado. Anexe a medição do fornecedor e envie para aprovação.'); location.hash = '#/manut/fechamento/ver/' + id; } catch (err) { falha(err); } }); };
+});
+
+// tela do fechamento
+rota('/manut/fechamento/ver/:id', async (tela, id) => {
+  let D; try { D = await api.rpc('manut_fech_detalhe', { p_id: id }); } catch (err) { tela.innerHTML = `<div class="cartao vazio">${esc(err.message || 'Fechamento não encontrado.')}</div>`; return; }
+  const f = D.f, ed = tem('administrador', 'manutencao'), anx = await htmlAnexos('manut_fechamento', id);
+  const passos = ['Conferência', 'Aprovação', 'Pedido ao fornecedor', 'Documento fiscal', 'Contas a pagar'];
+  const idx = { conferencia: 0, aprovacao: 1, aguardando_documentos: 3, concluido: 5, cancelado: -1 }[f.status];
+  const lanc = Number(f.valor_lancado), med = f.valor_medicao != null ? Number(f.valor_medicao) : null, dif = med != null ? med - lanc : 0;
+  const regra = `Aprova o coordenador de manutenção${med != null && med > D.limites.coordenador ? `; acima de ${brl(D.limites.coordenador)} sobe para a gestão` : ''}${med != null && med > D.limites.gestor ? `; acima de ${brl(D.limites.gestor)} também para a validação da diretoria` : ''}.`;
+  tela.innerHTML = `<div class="topo"><div><h1>${esc(f.numero)} · ${esc(mfForn(D.fornecedor))}</h1>
+      <p class="sub">Fechamento de OS de terceiro · ${dataBR(f.periodo_inicio)} a ${dataBR(f.periodo_fim)} · ${mfTag(f)}</p></div>
+      <div class="acoes">${f.status === 'conferencia' && ed ? '<button class="btn prim" id="mf-enviar">Enviar para aprovação</button>' : ''}
+        ${D.posso_aprovar ? '<button class="btn ok" id="mf-aprovar">Aprovar</button><button class="btn" id="mf-devolver">Devolver</button>' : ''}
+        ${D.pedido ? '<button class="btn" id="mf-pdf">⬇ PDF do pedido</button>' : ''}${f.status === 'aguardando_documentos' && ed ? '<button class="btn prim" id="mf-concluir">Concluir fechamento</button>' : ''}
+        ${!['concluido', 'cancelado'].includes(f.status) && (ed && !f.pedido_id || tem('administrador')) ? '<button class="btn perigo" id="mf-cancelar">Cancelar</button>' : ''}</div></div>
+    ${f.status !== 'cancelado' ? `<div class="cartao"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${passos.map((p, i) => `<span class="tag ${i < idx ? 'verde' : i === idx ? 'azul' : ''}">${i + 1}. ${p}${i < idx ? ' ✓' : ''}</span>`).join('<span class="muted">→</span>')}</div>
+      ${f.devolvido_motivo && f.status === 'conferencia' ? `<p class="txt-verm" style="margin:8px 0 0"><b>Devolvido:</b> ${esc(f.devolvido_motivo)}</p>` : ''}
+      ${f.status === 'aprovacao' ? `<p class="muted" style="margin:8px 0 0">Aguardando: <b>${esc((D.aprovadores || []).join(', ') || '—')}</b> (${MF_ETAPA[f.etapa]}). ${regra}</p>` : ''}
+      ${f.status === 'aguardando_documentos' ? `<p class="muted" style="margin:8px 0 0">Baixe o PDF do pedido <b>${esc(D.pedido?.numero || '')}</b> e envie ao fornecedor. Quando chegar o documento fiscal (nota, fatura, boleto), anexe aqui e conclua.</p>` : ''}</div>` : `<div class="cartao"><b>Cancelado:</b> ${esc(f.motivo_cancelamento || '')}</div>`}
+    <div class="cartao"><div class="form">
+      <div><div class="muted">Fornecedor</div><b>${esc(D.fornecedor?.razao_social || '')}</b><div class="muted">${esc(D.fornecedor?.documento || '')}</div></div>
+      <div><div class="muted">Lançado nas OS</div><b>${brl(lanc)}</b></div>
+      <div><div class="muted">Medição do fornecedor</div><b>${med != null ? brl(med) : '—'}</b>${med != null && Math.abs(dif) > 0.009 ? ` <span class="tag amarelo">diferença ${brl(dif)}</span>` : ''}</div>
+      <div><div class="muted">Pedido de compra</div><b>${esc(D.pedido?.numero || '—')}</b></div>
+      ${f.documento_numero ? `<div><div class="muted">Documento fiscal</div><b>${esc(f.documento_tipo + ' ' + f.documento_numero)}</b><div class="muted">venc. ${dataBR(f.vencimento)}</div></div>` : ''}
+      ${f.justificativa_diferenca ? `<div class="largo"><div class="muted">Justificativa da diferença</div>${esc(f.justificativa_diferenca)}</div>` : ''}</div></div>
+    <div class="cartao"><h2>OS do fechamento (${D.os.length})</h2><div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>OS</th><th>Frota</th><th>Liberação</th><th>Validação</th><th>Serviço</th><th class="num">Mão de obra</th><th class="num">Peças do terceiro</th><th class="num">Total</th></tr></thead><tbody>
+      ${D.os.map(o => `<tr><td class="nowrap"><a href="#/manut/os/ver/${o.id}"><b>${esc(o.numero)}</b></a></td><td>${esc(o.frota || '')}</td><td class="nowrap">${dataHoraBR(o.liberado_em)}</td>
+        <td>${o.validacao === 'validada' ? '<span class="tag verde">validada</span>' : `<span class="tag amarelo">${esc(o.validacao || 'pendente')}</span>`}</td><td>${esc(o.problema || '')}</td>
+        <td class="num">${brl(o.servico)}</td><td class="num">${brl(o.pecas)}</td><td class="num"><b>${brl(o.valor)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="7"><b>Total lançado</b></td><td class="num"><b>${brl(lanc)}</b></td></tr></tfoot></table></div></div>
+    <div class="cartao"><h2>Anexos</h2>${anx}
+      ${ed && f.status === 'conferencia' ? '<label class="campo" style="margin-top:8px">Anexar a medição do fornecedor *<input type="file" id="mf-med" multiple accept="image/*,application/pdf,.xls,.xlsx,.csv"></label>' : ''}
+      ${ed && f.status === 'aguardando_documentos' ? '<label class="campo" style="margin-top:8px">Anexar o documento fiscal (nota, fatura, boleto) *<input type="file" id="mf-doc" multiple accept="image/*,application/pdf,.xml"></label>' : ''}</div>
+    ${(f.aprovacoes || []).length ? `<div class="cartao"><h2>Aprovações</h2><ul class="lista-simples">${f.aprovacoes.map(a => `<li><span><b>${a.decisao === 'aprovado' ? '✓ Aprovado' : '↩ Devolvido'}</b> · ${esc(MF_ETAPA[a.etapa] || a.etapa)} · ${esc(D.nomes[a.por] || '')} · ${dataHoraBR(a.em)}${a.motivo ? ' · ' + esc(a.motivo) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
+  const anexarCom = (sel, desc) => $(sel)?.addEventListener('change', async ev => { try { await anexar('manut_fechamento', id, [...ev.target.files], desc); aviso('Anexado.'); navegar(); } catch (err) { falha(err); } });
+  anexarCom('#mf-med', 'Medição do fornecedor'); anexarCom('#mf-doc', 'Documento fiscal');
+  $('#mf-enviar')?.addEventListener('click', async () => {
+    const r = await modal(`<form><h2>Enviar para aprovação</h2><p class="muted">Lançado nas OS: <b>${brl(lanc)}</b>. Informe o valor da medição do fornecedor.</p><div class="form">
+      <label class="campo">Valor da medição (R$) *<input name="valor" inputmode="decimal" required value="${(med ?? lanc).toFixed(2).replace('.', ',')}"></label>
+      <label class="campo largo">Justificativa da diferença (obrigatória se a medição for diferente do lançado)<textarea name="just" rows="2">${esc(f.justificativa_diferenca || '')}</textarea></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Enviar</button></div></form>`,
+      { validar: d => !(num(d.valor) > 0) ? 'Informe o valor da medição.' : Math.abs(num(d.valor) - lanc) > 0.009 && !d.just?.trim() ? 'A medição é diferente do lançado: explique a diferença.' : null });
+    if (!r) return;
+    try { await api.rpc('manut_fech_enviar', { p_id: id, p_valor_medicao: num(r.valor), p_justificativa: r.just || null }); aviso('Enviado para aprovação do coordenador de manutenção.'); navegar(); } catch (err) { falha(err); } });
+  const decidir = async aprovar => { let motivo = null;
+    if (!aprovar) { motivo = await confirmar('Devolver o fechamento para a Manutenção corrigir?', { comMotivo: true, botao: 'Devolver' }); if (!motivo) return; motivo = motivo.motivo || motivo; }
+    else if (!await confirmar(`Aprovar o fechamento ${f.numero} de ${brl(med)}?`, { botao: 'Aprovar' })) return;
+    try { const x = await api.rpc('manut_fech_decidir', { p_id: id, p_aprovar: aprovar, p_motivo: typeof motivo === 'string' ? motivo : null });
+      aviso(!aprovar ? 'Devolvido.' : x.etapa ? `Aprovado. Segue para a ${MF_ETAPA[x.etapa]}.` : 'Aprovado. Pedido de compra gerado.'); navegar(); } catch (err) { falha(err); } };
+  $('#mf-aprovar')?.addEventListener('click', () => decidir(true)); $('#mf-devolver')?.addEventListener('click', () => decidir(false));
+  $('#mf-cancelar')?.addEventListener('click', async () => { const r = await confirmar(`Cancelar o fechamento ${f.numero}? As OS voltam para "a fechar".`, { comMotivo: true, botao: 'Cancelar fechamento' }); if (!r) return;
+    try { await api.rpc('manut_fech_cancelar', { p_id: id, p_motivo: r.motivo || r }); aviso('Fechamento cancelado.'); navegar(); } catch (err) { falha(err); } });
+  $('#mf-concluir')?.addEventListener('click', async () => { const tp = D.pedido?.valor_total ?? med;
+    const r = await modal(`<form><h2>Concluir fechamento ${esc(f.numero)}</h2><p class="muted">Pedido ${esc(D.pedido?.numero || '')} · ${brl(tp)}. A conta vai para o contas a pagar.</p><div class="form">
+      <label class="campo">Documento *<select name="tipo"><option value="NF">Nota fiscal</option><option value="Fatura">Fatura</option><option value="Boleto">Boleto</option><option value="Recibo">Recibo</option></select></label>
+      <label class="campo">Número *<input name="numero" required></label>
+      <label class="campo">Emissão *<input type="date" name="data" required value="${hojeISO()}"></label>
+      <label class="campo">Valor (R$) *<input name="valor" inputmode="decimal" required value="${Number(tp).toFixed(2).replace('.', ',')}"></label>
+      <label class="campo">Vencimento *<input type="date" name="venc" required></label>
+      <label class="campo largo">Linha digitável do boleto<input name="linha"></label>
+      <label class="campo largo">Divergência (obrigatória se o valor for diferente do pedido)<textarea name="div" rows="2"></textarea></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Concluir</button></div></form>`,
+      { validar: d => !d.numero?.trim() ? 'Informe o número do documento.' : !(num(d.valor) > 0) ? 'Informe o valor.' : !d.venc ? 'Informe o vencimento.' : Math.abs(num(d.valor) - Number(tp)) > 0.009 && !d.div?.trim() ? 'O valor é diferente do pedido: explique a divergência.' : null });
+    if (!r) return;
+    try { await api.rpc('manut_fech_concluir', { p_id: id, p_tipo: r.tipo, p_numero: r.numero, p_data: r.data, p_valor: num(r.valor), p_vencimento: r.venc, p_linha: r.linha || null, p_divergencia: r.div || null });
+      aviso('Fechamento concluído. A conta foi para o contas a pagar.'); navegar(); } catch (err) { falha(err); } });
+  $('#mf-pdf')?.addEventListener('click', e => ocupado(e.target, () => mfPdfPedido(D).catch(falha)));
+});
+
+// PDF do pedido gerado pelo fechamento (papel timbrado), para a Manutenção enviar ao fornecedor
+async function mfPdfPedido(D) {
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  const es = await empresasL().catch(() => []), E = es.find(x => x.id === D.pedido.empresa_id) || es[0] || {}, IMG = await imagensTimbrado(false);
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, W = MR - ML, C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222] };
+  molduraTimbrado(doc, E, IMG); let y = 46;
+  const T = (t, s = 10, c = C.texto, b = 'bold', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(s); doc.setTextColor(...c); doc.text(t, x, y); };
+  T(`Pedido de compra ${D.pedido.numero}`, 16); y += 6; T(`Emitido em ${dataBR(D.pedido.criado_em.slice(0, 10))} · referente ao fechamento ${D.f.numero}`, 9, C.cinza, 'normal'); y += 8;
+  doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 1.6, lineColor: C.borda, lineWidth: 0.15, textColor: C.texto },
+    headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, head: [['Comprador', 'Fornecedor']],
+    body: [[`${E.razao_social || E.nome_fantasia || ''}\nCNPJ ${E.cnpj || E.documento || ''}`, `${D.fornecedor.razao_social || ''}\nCNPJ ${D.fornecedor.documento || ''}`]] }); y = doc.lastAutoTable.finalY + 6;
+  doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR }, theme: 'grid', styles: { fontSize: 8.5, cellPadding: 1.6, lineColor: C.borda, lineWidth: 0.15, textColor: C.texto },
+    headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, head: [['OS', 'Frota', 'Liberação', 'Mão de obra', 'Peças', 'Total']],
+    body: D.os.map(o => [o.numero, o.frota || '', dataBR((o.liberado_em || '').slice(0, 10)), brl(o.servico), brl(o.pecas), brl(o.valor)]),
+    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } } }); y = doc.lastAutoTable.finalY + 6;
+  doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR }, theme: 'grid', styles: { fontSize: 9, cellPadding: 1.8, lineColor: C.borda, lineWidth: 0.15, textColor: C.texto, halign: 'center' },
+    headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, head: [['Período da medição', 'Lançado nas OS', 'Valor do pedido']],
+    body: [[`${dataBR(D.f.periodo_inicio)} a ${dataBR(D.f.periodo_fim)}`, brl(D.f.valor_lancado), brl(D.pedido.valor_total)]] }); y = doc.lastAutoTable.finalY + 8;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.texto);
+  const obs = doc.splitTextToSize(`Emitir o documento fiscal no valor do pedido, citando o número ${D.pedido.numero}. ${D.f.justificativa_diferenca ? 'Diferença da medição: ' + D.f.justificativa_diferenca : ''}`, W);
+  doc.text(obs, ML, y);
+  paginarTimbrado(doc, false); doc.save(`Pedido ${D.pedido.numero} ${D.f.numero}.pdf`);
+}
+
+// bloco nas Aprovações: fechamentos de OS de terceiro esperando a minha aprovação
+{ const orig = ROTAS['/aprovacoes'];
+  if (orig && !orig.__mf) { const nova = async (tela, ...a) => { await orig(tela, ...a);
+      const ls = (await api.rpc('manut_fech_minhas_aprovacoes').catch(() => [])) || []; if (!ls.length) return;
+      $$('.cartao.vazio', tela).forEach(x => x.remove());
+      $('.topo', tela)?.insertAdjacentHTML('afterend', `<div class="cartao"><h2>Fechamentos de OS de terceiro (${ls.length})</h2><ul class="lista-simples">${ls.map(x => `<li><span><b>${esc(x.numero)}</b> · ${esc(x.fornecedor || '')} · ${brl(x.valor)} <span class="muted">· ${esc(MF_ETAPA[x.etapa] || '')}</span></span><a class="btn peq prim" href="#/manut/fechamento/ver/${x.id}">Analisar</a></li>`).join('')}</ul></div>`); };
+    nova.__mf = true; rota('/aprovacoes', nova); } }
