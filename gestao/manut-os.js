@@ -194,7 +194,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
         ['Tempo parado', moDur(o.aberta_em || o.criado_em, o.liberado_em || (aberta ? new Date().toISOString() : o.concluida_em))],
         ...(cl !== 'reboque' ? [['Km entrada / saída', [o.km_entrada != null && kmBR(o.km_entrada), o.km_saida != null && kmBR(o.km_saida)].filter(Boolean).join(' → ') || '—']] : []),
         ...(o.atendimento === 'sos' ? [['Km do SOS', o.km_sos_inicial != null ? `${kmBR(o.km_sos_inicial)} → ${o.km_sos_final != null ? kmBR(o.km_sos_final) : '?'}` : 'pendente']] : []),
-        ['Unidades afetadas', afet.map(moUni).join(' / ') || '—'], ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']].map(([k, v]) => `<div><div class="muted">${k}</div><b>${v}</b></div>`).join('')}
+        ['Unidades afetadas', afet.length ? `<span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px">${afet.map(u => `<span style="display:inline-flex;flex-direction:column;padding:4px 10px;border:1px solid #D7DBDE;border-radius:8px;background:#F4F7F6;line-height:1.25"><small style="font-weight:500;color:#6B7378;font-size:11px">${esc(u.descricao_composicao || 'Unidade')}</small>${esc(u.placa || '')}</span>`).join('')}</span>` : '—'], ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']].map(([k, v]) => `<div><div class="muted">${k}</div><b>${v}</b></div>`).join('')}
       <div class="largo"><div class="muted">Relato geral</div><div style="white-space:pre-line">${esc(o.problema || '')}</div></div></div></div>
 
     <div class="cartao"><h2>Problema de cada unidade</h2>${!v2 ? '<p class="muted">OS aberta antes do novo modelo.</p>' : ''}
@@ -417,7 +417,7 @@ async function moPdf(o, D) {
   let y = 44; const precisa = h => { if (y + h > BASE) { doc.addPage(); moldura(); y = TOPO + 4; } };
   const T = (txt, sz = 10, cor = C.texto, b = 'bold', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(txt, x, y); };
   // título de seção: barrinha verde à esquerda e o texto depois dela (sem sobrepor)
-  const sec = t => { precisa(14); doc.setFillColor(...C.verde); doc.rect(ML, y - 4, 1.4, 5.4, 'F'); T(t, 11, C.verde, 'bold', ML + 3.6); y += 4; };
+  const sec = t => { precisa(16); y += 1; doc.setFillColor(...C.verde); doc.rect(ML, y - 3.9, 1.2, 4.8, 'F'); T(t, 11, C.verde, 'bold', ML + 4.5); y += 6.5; };
   const tab = (head, body, extra = {}) => { doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR, top: TOPO + 4, bottom: 297 - BASE }, theme: 'grid', head: [head], body, willDrawPage: moldura,
     styles: { font: 'helvetica', fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.4 }, headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, ...extra }); y = doc.lastAutoTable.finalY + 6; };
   // cartões pequenos: rótulo em cima, valor embaixo; quebram linha quando não cabem
