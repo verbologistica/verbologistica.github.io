@@ -162,7 +162,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     api.listar('veiculos', `equipamento_id=eq.${o.equipamento_id}&order=ordem&select=id,placa,ordem,descricao_composicao,ativo`),
     api.listar('manut_os_falhas', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), api.listar('manut_os_servicos', `os_id=eq.${id}&ativo=eq.true&order=inicio`),
     api.listar('manut_os_itens', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), moComponentes(), moColabs(),
-    api.listar('manut_os_prazos', `os_id=eq.${id}&order=em`).catch(() => []), api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&select=descricao`).catch(() => [])]);
+    api.listar('manut_os_prazos', `os_id=eq.${id}&order=em`).catch(() => []), api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&select=descricao,nome_original`).catch(() => [])]);
   const cl = moClasse(o.eq?.tipo), ed = editaManut(), aberta = !['concluida', 'cancelada'].includes(o.status), v2 = o.versao_os === 2 || !!o.previsao_liberacao;
   const C = Object.fromEntries(comps.map(c => [c.codigo, c])), U = Object.fromEntries(unis.map(u => [u.id, u])), CO = Object.fromEntries(cs.map(c => [c.id, c]));
   const afet = (o.unidades?.length ? o.unidades : unis.filter(u => u.ativo).map(u => u.id)).map(k => U[k]).filter(Boolean);
@@ -204,9 +204,9 @@ rota('/manut/os/ver/:id', async (tela, id) => {
 
     ${o.oficina === 'externa' || o.tipo === 'inspecao' ? `<div class="cartao"><h2>${o.tipo === 'inspecao' ? 'Inspeção' : 'Serviço de terceiro'}</h2><div class="form">
       <div><div class="muted">Fornecedor</div><b>${esc(o.forn?.razao_social || '—')}</b></div>
-      ${o.oficina === 'externa' ? `<div><div class="muted">Valor total cobrado</div><b>${o.valor_terceiro ? brl(o.valor_terceiro) : '—'}</b></div><div><div class="muted">Orçamento do fornecedor</div><b>${temAnx('Orçamento do fornecedor') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div>` : ''}
+      ${o.oficina === 'externa' ? `<div><div class="muted">Serviço / mão de obra</div><b>${o.valor_terceiro ? brl(o.valor_terceiro) : '—'}</b></div><div><div class="muted">Peças do terceiro</div><b>${brl(its.filter(i => i.tipo === 'peca_terceiro').reduce((a, i) => a + Number(i.valor_total || 0), 0))}</b></div><div><div class="muted">Documento conferido</div><b>${(o.terceiro_docs || []).length ? o.terceiro_docs.map(d => `${esc((d.arquivos || []).join(', '))}: ${[d.pecas && 'peças', d.servico && 'serviço'].filter(Boolean).join(' + ') || '—'}`).join('<br>') : '<span class="tag amarelo">não conferido</span>'}</b></div><div><div class="muted">Orçamento do fornecedor</div><b>${temAnx('Orçamento do fornecedor') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div>` : ''}
       ${o.tipo === 'inspecao' ? `<div><div class="muted">Laudo de inspeção</div><b>${temAnx('Laudo de inspeção') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div><div><div class="muted">Cobrança</div><b>${esc(MO_COBR[o.inspecao_cobranca] || '—')}${o.inspecao_cobranca === 'retrabalho' ? ' · ' + brl(o.valor_retrabalho || 0) : ''}</b></div>` : ''}</div>
-      ${ed && aberta ? '<div class="acoes" style="margin-top:8px"><button class="btn" id="mo-ter">Preencher / anexar</button></div>' : ''}</div>` : ''}
+      ${ed && aberta ? `<div class="acoes" style="margin-top:8px"><button class="btn" id="mo-ter">Preencher / anexar</button>${anx.length ? '<button class="btn" id="mo-docconf">Conferir documento anexado</button>' : ''}</div>` : ''}</div>` : ''}
 
     <div class="cartao"><h2>Liberação</h2><div class="form">
       <div><div class="muted">Liberado por (manutenção)</div><b>${esc(moColab(CO[o.liberado_por]) || '—')}</b>${o.liberado_assinatura ? `<div><img class="mo-ass-img" src="${o.liberado_assinatura}" alt="assinatura"></div>` : ''}</div>
@@ -221,7 +221,9 @@ rota('/manut/os/ver/:id', async (tela, id) => {
   $('#mo-anx').innerHTML = await htmlAnexos('manut_os', id);
   if (typeof mcSecaoOS === 'function') mcSecaoOS($('#mo-chk'), o, { ed, aberta, CO, cs, U, afet }).catch(falha);
   if (o.tipo === 'preventiva' && typeof mpSecaoOS === 'function') mpSecaoOS($('#mo-prev'), o, { ed, aberta }).catch(falha);
-  $('#mo-anx-in')?.addEventListener('change', async ev => { try { await anexar('manut_os', id, [...ev.target.files]); navegar(); } catch (err) { falha(err); } });
+  $('#mo-anx-in')?.addEventListener('change', async ev => { try { const fs = [...ev.target.files]; await anexar('manut_os', id, fs); await moConfDoc(o, its, fs.map(f => f.name)); navegar(); } catch (err) { falha(err); } });
+  $('#mo-docconf')?.addEventListener('click', async () => { const ja = new Set((o.terceiro_docs || []).flatMap(d => d.arquivos || [])), nomes = anx.map(a => a.nome_original).filter(n => n && !ja.has(n));
+    if (!nomes.length) return aviso('Todos os anexos já foram conferidos.'); try { await moConfDoc(o, its, nomes); navegar(); } catch (err) { falha(err); } });
 
   // + problema na unidade
   $$('[data-fal]', tela).forEach(b => b.onclick = async () => {
@@ -302,16 +304,15 @@ rota('/manut/os/ver/:id', async (tela, id) => {
       <label class="campo largo">Peça (cadastro do almoxarifado) *<select name="almox_item_id" required><option value="">Selecione…</option>${pecas.map(p => `<option value="${p.id}">${esc(p.codigo + ' · ' + p.descricao)} · estoque ${Number(p.saldo).toLocaleString('pt-BR')} ${esc(p.unidade)}</option>`).join('')}</select>
         <span class="muted" style="font-size:12px">Só entram na OS peças cadastradas no almoxarifado.</span>${typeof mcPedirPeca === 'function' ? '<button type="button" class="btn peq" id="mo-pedir" style="margin-top:4px">Não achou? Pedir cadastro ao almoxarifado</button>' : ''}</label>
       <label class="campo">Quantidade *<input name="quantidade" inputmode="decimal" value="1"></label>
-      <label class="campo" id="b-pv">Valor unitário cobrado pelo terceiro (R$) *<input name="valor_unitario" inputmode="decimal"></label>
-      <div class="campo" id="b-pe"><span>Estado *</span><div class="mo-chips"><label><input type="radio" name="estado_peca" value="nova">Nova</label><label><input type="radio" name="estado_peca" value="usada">Usada</label></div></div></div>
+      <label class="campo" id="b-pv">Valor unitário cobrado pelo terceiro (R$) *<input name="valor_unitario" inputmode="decimal"></label></div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Lançar</button></div></form>`,
-      { aoAbrir: (raiz, fechar) => { $('#mo-pedir', raiz)?.addEventListener('click', async () => { if (await mcPedirPeca(id)) { fechar(null); navegar(); } }); const f = $('form', raiz); const vis = () => { const ter = f.querySelector('[name=tipo]:checked').value === 'peca_terceiro'; $('#b-pv', raiz).hidden = $('#b-pe', raiz).hidden = !ter; }; f.onchange = vis; vis(); },
+      { aoAbrir: (raiz, fechar) => { $('#mo-pedir', raiz)?.addEventListener('click', async () => { if (await mcPedirPeca(id)) { fechar(null); navegar(); } }); const f = $('form', raiz); const vis = () => { const ter = f.querySelector('[name=tipo]:checked').value === 'peca_terceiro'; $('#b-pv', raiz).hidden = !ter; }; f.onchange = vis; vis(); },
         validar: d => { const p = P[d.almox_item_id], q = num(d.quantidade); if (!p) return 'Escolha a peça do cadastro.'; if (!(q > 0)) return 'Informe a quantidade.';
           if (d.tipo === 'peca_estoque' && Number(p.saldo) < q) return `Estoque insuficiente (${Number(p.saldo).toLocaleString('pt-BR')} ${p.unidade}). Se a peça veio do terceiro, marque "Peça do terceiro".`;
-          if (d.tipo === 'peca_terceiro') { if (!(num(d.valor_unitario) > 0)) return 'Informe o valor cobrado pelo terceiro.'; if (!d.estado_peca) return 'Informe se a peça é nova ou usada.'; } return null; } });
+          if (d.tipo === 'peca_terceiro') { if (!(num(d.valor_unitario) > 0)) return 'Informe o valor cobrado pelo terceiro.'; } return null; } });
     if (!r) return;
     try { await api.inserir('manut_os_itens', { os_id: id, servico_id: b.dataset.peca, tipo: r.tipo, almox_item_id: r.almox_item_id, quantidade: num(r.quantidade),
-        valor_unitario: r.tipo === 'peca_terceiro' ? num(r.valor_unitario) : 0, estado_peca: r.tipo === 'peca_terceiro' ? r.estado_peca : null, fornecedor_id: r.tipo === 'peca_terceiro' ? o.fornecedor_id || null : null });
+        valor_unitario: r.tipo === 'peca_terceiro' ? num(r.valor_unitario) : 0, estado_peca: null, fornecedor_id: r.tipo === 'peca_terceiro' ? o.fornecedor_id || null : null });
       delete estado.cache.almox_itens; navegar(); } catch (err) { falha(err); } });
   $$('[data-itrem]', tela).forEach(b => b.onclick = async () => { if (!await confirmar('Retirar esta peça? Peça do estoque volta ao almoxarifado.')) return;
     try { await api.alterar('manut_os_itens', `id=eq.${b.dataset.itrem}`, { ativo: false }); delete estado.cache.almox_itens; navegar(); } catch (err) { falha(err); } });
@@ -322,7 +323,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     const r = await modal(`<form><h2>${o.tipo === 'inspecao' ? 'Inspeção' : 'Serviço de terceiro'}</h2><div class="form">
       <label class="campo largo">Fornecedor *<select name="fornecedor_id" required><option value="">Selecione…</option>${fs.filter(f => f.ativo).map(f => `<option value="${f.id}" ${f.id === o.fornecedor_id ? 'selected' : ''}>${esc(rotForn(f))}</option>`).join('')}</select>
         <span class="muted" style="font-size:12px">Não encontrou? Peça ao financeiro para cadastrar.</span></label>
-      ${o.oficina === 'externa' ? `<label class="campo">Valor total cobrado (R$) *<input name="valor_terceiro" inputmode="decimal" value="${o.valor_terceiro ?? ''}"></label>
+      ${o.oficina === 'externa' ? `<label class="campo">Valor do serviço / mão de obra (R$) *<input name="valor_terceiro" inputmode="decimal" value="${o.valor_terceiro ?? ''}"><span class="muted" style="font-size:12px">Sem as peças: peça do terceiro é lançada no serviço (+ Peça).</span></label>
         <label class="campo largo">Orçamento do fornecedor${temAnx('Orçamento do fornecedor') ? ' (já anexado; envie outro se mudou)' : ' *'}<input type="file" name="orcamento" accept="image/*,application/pdf"></label>` : ''}
       ${o.tipo === 'inspecao' ? `<label class="campo largo">Laudo de inspeção${temAnx('Laudo de inspeção') ? ' (já anexado)' : ' *'}<input type="file" name="laudo" accept="image/*,application/pdf"></label>
         <label class="campo">Cobrança *<select name="inspecao_cobranca"><option value="">—</option>${Object.entries(MO_COBR).map(([k, t]) => `<option value="${k}" ${k === o.inspecao_cobranca ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -333,7 +334,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     if (!r) return;
     try { await api.alterar('manut_os', `id=eq.${id}`, { fornecedor_id: r.fornecedor_id, ...(o.oficina === 'externa' ? { valor_terceiro: num(r.valor_terceiro) } : {}),
         ...(o.tipo === 'inspecao' ? { inspecao_cobranca: r.inspecao_cobranca || null, valor_retrabalho: r.inspecao_cobranca === 'retrabalho' ? num(r.valor_retrabalho) : null } : {}) });
-      if (r.orcamento?.length) await anexar('manut_os', id, r.orcamento, 'Orçamento do fornecedor');
+      if (r.orcamento?.length) { await anexar('manut_os', id, r.orcamento, 'Orçamento do fornecedor'); o.valor_terceiro = num(r.valor_terceiro) ?? o.valor_terceiro; await moConfDoc(o, its, [...r.orcamento].map(f => f.name)); }
       if (r.laudo?.length) await anexar('manut_os', id, r.laudo, 'Laudo de inspeção');
       if (r.orc_retrabalho?.length) await anexar('manut_os', id, r.orc_retrabalho, 'Orçamento do retrabalho');
       navegar(); } catch (err) { falha(err); } });
@@ -380,37 +381,73 @@ rota('/manut/os/ver/:id', async (tela, id) => {
 });
 
 // ===================== PDF da OS (papel timbrado) =====================
+// conferência do documento do terceiro (Ana, 01/12/2026): o anexo inclui as peças lançadas e/ou o serviço?
+async function moConfDoc(o, its, arquivos) {
+  const pt = its.filter(i => i.tipo === 'peca_terceiro');
+  if (o.oficina !== 'externa' && !pt.length) return;
+  const r = await modal(`<form><h2>O que este documento inclui?</h2><p class="muted">${esc(arquivos.join(', '))}</p><div class="form">
+    ${pt.length ? `<label class="check largo"><input type="checkbox" name="pecas"> Peças do terceiro lançadas nesta OS: ${esc(pt.map(i => i.descricao).join('; '))} (${brl(pt.reduce((a, i) => a + Number(i.valor_total || 0), 0))})</label>` : ''}
+    ${o.oficina === 'externa' ? `<label class="check largo"><input type="checkbox" name="servico"> Serviço / mão de obra do terceiro${o.valor_terceiro ? ' (' + brl(o.valor_terceiro) + ')' : ''}</label>` : ''}
+    <label class="check largo"><input type="checkbox" name="nenhum"> Nenhum dos dois (foto ou outro documento)</label></div>
+    <div class="rodape"><button class="btn prim">Confirmar</button></div></form>`, { validar: d => d.pecas || d.servico || d.nenhum ? null : 'Marque o que o documento inclui.' });
+  if (!r || r.nenhum) return;
+  const docs = [...(o.terceiro_docs || []), { arquivos, pecas: !!r.pecas, servico: !!r.servico, em: new Date().toISOString(), por: estado.usuario?.nome || '' }];
+  await api.alterar('manut_os', `id=eq.${o.id}`, { terceiro_docs: docs }); o.terceiro_docs = docs;
+}
 async function moPdf(o, D) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
   const E = (await empresasL().catch(() => []))[0] || {}, IMG = await imagensTimbrado(false);
+  const ANX = await api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${o.id}&cancelado_em=is.null&select=caminho_arquivo,nome_original,tipo_mime,descricao,criado_em&order=criado_em`).catch(() => []);
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, TOPO = 40, BASE = 268, W = MR - ML;
-  const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222], creme: [246, 239, 220] };
+  const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222], creme: [246, 239, 220], fundo: [244, 247, 246] };
   const feitas = new Set(), moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, E, IMG); } };
   let y = 44; const precisa = h => { if (y + h > BASE) { doc.addPage(); moldura(); y = TOPO + 4; } };
-  const T = (txt, sz = 10, cor = C.texto, b = 'bold') => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(txt, ML, y); };
-  const sec = t => { precisa(14); doc.setFillColor(...C.verde); doc.rect(ML, y - 4, 1.6, 6, 'F'); T(t, 11, C.verde); y += 4; };
+  const T = (txt, sz = 10, cor = C.texto, b = 'bold', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(txt, x, y); };
+  // título de seção: barrinha verde à esquerda e o texto depois dela (sem sobrepor)
+  const sec = t => { precisa(14); doc.setFillColor(...C.verde); doc.rect(ML, y - 4, 1.4, 5.4, 'F'); T(t, 11, C.verde, 'bold', ML + 3.6); y += 4; };
   const tab = (head, body, extra = {}) => { doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR, top: TOPO + 4, bottom: 297 - BASE }, theme: 'grid', head: [head], body, willDrawPage: moldura,
     styles: { font: 'helvetica', fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.4 }, headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, ...extra }); y = doc.lastAutoTable.finalY + 6; };
+  // cartões pequenos: rótulo em cima, valor embaixo; quebram linha quando não cabem
+  const cartoes = itens => { let x = ML; const h = 10.5, gap = 2.5; precisa(h + 4);
+    itens.filter(([, v]) => v).forEach(([rot, v, destaque]) => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); const wv = doc.getTextWidth(String(v)); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); const wr = doc.getTextWidth(rot.toUpperCase());
+      const w = Math.min(W, Math.max(wv, wr) + 6); if (x + w > MR + 0.1) { x = ML; y += h + gap; precisa(h + 4); }
+      doc.setDrawColor(...(destaque ? C.verde : C.borda)); doc.setFillColor(...(destaque ? [229, 242, 237] : C.fundo)); doc.setLineWidth(0.2); doc.roundedRect(x, y, w, h, 1.6, 1.6, 'FD');
+      doc.setTextColor(...C.cinza); doc.text(rot.toUpperCase(), x + 3, y + 3.9);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...(destaque ? C.verde : C.texto)); doc.text(String(v), x + 3, y + 8.3);
+      x += w + gap; });
+    y += h + 6; };
   moldura();
-  T(`Ordem de serviço ${o.numero || ''}`, 16); y += 6;
-  T(`${o.eq?.codigo_frota || ''} · ${D.afet.map(moUni).join(' / ')} · ${MO_TIPOS[o.tipo] || o.tipo}${o.atendimento ? ' · ' + (o.atendimento === 'sos' ? 'SOS' : 'na base') : ''} · ${(ST_OS[o.status] || [o.status])[0]}${o.validacao ? ' · ' + MO_VAL[o.validacao][0] : ''}`, 9, C.cinza, 'normal'); y += 6;
+  T(`Ordem de serviço ${o.numero || ''}`, 16); y += 4;
+  cartoes([['Frota', o.eq?.codigo_frota || '—', true], ['Tipo', MO_TIPOS[o.tipo] || o.tipo], ['Atendimento', o.atendimento ? (o.atendimento === 'sos' ? 'SOS' : 'Na base') : ''],
+    ['Situação', (ST_OS[o.status] || [o.status])[0], true], ['Validação', o.validacao ? MO_VAL[o.validacao][0] : ''], ['Oficina', o.oficina === 'externa' ? 'Terceiro' : 'Equipe própria'],
+    ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']]);
+  if (D.afet.length) cartoes(D.afet.map(u => [u.descricao_composicao || 'Unidade', u.placa || moUni(u)]));
   tab(['Abertura', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? ['Km SOS'] : [])],
     [[dataHoraBR(o.aberta_em || o.criado_em), dataHoraBR(o.previsao_liberacao) || '—', dataHoraBR(o.liberado_em) || '—', moDur(o.aberta_em || o.criado_em, o.liberado_em),
       ...(D.cl !== 'reboque' ? [`${o.km_entrada ?? '—'} → ${o.km_saida ?? '—'}`] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? [`${o.km_sos_inicial ?? '—'} → ${o.km_sos_final ?? '—'}`] : [])]], { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
-  sec('Relato e problemas por unidade');
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.texto); const rl = doc.splitTextToSize(o.problema || '', W); precisa(rl.length * 4 + 4); doc.text(rl, ML, y); y += rl.length * 4 + 2;
-  if (D.fal.length) tab(['Unidade', 'Componente', 'Localização', 'Problema'], D.fal.map(f => [moUni(D.U[f.veiculo_id]), D.C[f.componente]?.nome || f.componente, moLoc(f) || '—', f.descricao]));
+  sec('Relato');
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.texto); const rl = doc.splitTextToSize(o.problema || '—', W); precisa(rl.length * 4 + 4); doc.text(rl, ML, y); y += rl.length * 4 + 4;
+  if (D.fal.length) { sec('Problemas por unidade'); tab(['Unidade', 'Componente', 'Localização', 'Problema'], D.fal.map(f => [moUni(D.U[f.veiculo_id]), D.C[f.componente]?.nome || f.componente, moLoc(f) || '—', f.descricao])); }
   const pns = D.fal.filter(f => D.C[f.componente]?.pneu);
   if (pns.length) { sec('Pneus'); tab(['Posição', 'Retirado (fogo · sulco)', 'Aplicado (fogo · sulco)', 'Estado'], pns.map(f => { const p = f.pneu || {};
     return [moUni(D.U[f.veiculo_id]) + ' · ' + moLoc(f), `${p.fogo_ret || 'sem nº: ' + (p.fogo_ret_just || '—')} · ${p.sulco_ret ? p.sulco_ret + ' mm' : 'sem info: ' + (p.sulco_ret_just || '—')}`,
       `${p.fogo_apl || 'sem nº: ' + (p.fogo_apl_just || '—')} · ${p.sulco_apl ? p.sulco_apl + ' mm' : 'sem info: ' + (p.sulco_apl_just || '—')}`, p.estado_apl === 'reformado' ? `Reformado · ${p.recapagem}ª recapagem` : (p.estado_apl || '—')]; })); }
   sec('Serviços executados');
-  if (D.srv.length) tab(['Serviço', 'Executado por', 'Início', 'Fim', 'Duração', 'Peças'], D.srv.map(s => [s.descricao, s.executor === 'terceiro' ? 'Terceiro' + (s.mecanico_terceiro ? ': ' + s.mecanico_terceiro : '') : moColab(D.CO[s.mecanico_id]),
-    dataHoraBR(s.inicio), dataHoraBR(s.fim) || '—', moDur(s.inicio, s.fim), D.its.filter(i => i.servico_id === s.id).map(i => `${i.descricao} (${Number(i.quantidade).toLocaleString('pt-BR')}) ${brl(i.valor_total)}`).join('\n') || '—']));
+  if (D.srv.length) tab(['Serviço', 'Executado por', 'Início', 'Fim', 'Duração'], D.srv.map(s => [s.descricao, s.executor === 'terceiro' ? 'Terceiro' + (s.mecanico_terceiro ? ': ' + s.mecanico_terceiro : '') : moColab(D.CO[s.mecanico_id]),
+    dataHoraBR(s.inicio), dataHoraBR(s.fim) || '—', moDur(s.inicio, s.fim)]));
   else { T('Nenhum serviço lançado.', 9, C.cinza, 'normal'); y += 6; }
-  const tp = D.its.reduce((a, i) => a + Number(i.valor_total || 0), 0);
-  if (tp || o.valor_terceiro) { tab(['Peças', ...(o.oficina === 'externa' ? ['Terceiro (' + (o.forn?.razao_social || '') + ')'] : []), 'Total'], [[brl(tp), ...(o.oficina === 'externa' ? [brl(o.valor_terceiro || 0)] : []), brl(tp + Number(o.valor_terceiro || 0))]], { styles: { halign: 'center', fontSize: 9, lineColor: C.borda, lineWidth: 0.15 } }); }
+  const q = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  if (D.its.length) { sec('Peças aplicadas');
+    tab(['Peça', 'Origem', 'Serviço', 'Qtd', 'Valor unit.', 'Total'], D.its.map(i => [i.descricao || '', i.tipo === 'peca_terceiro' ? 'Terceiro' : 'Almoxarifado', D.srv.find(s => s.id === i.servico_id)?.descricao || '—',
+      q(i.quantidade), brl(i.valor_unitario), brl(i.valor_total)]), { columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } } }); }
+  const soma = f => D.its.filter(f).reduce((a, i) => a + Number(i.valor_total || 0), 0), pE = soma(i => i.tipo !== 'peca_terceiro'), pT = soma(i => i.tipo === 'peca_terceiro'), sT = Number(o.valor_terceiro || 0);
+  if (pE || pT || sT) { sec('Custo da OS');
+    if (o.oficina === 'externa' || o.tipo === 'inspecao') { T(`Terceiro: ${o.forn?.razao_social || 'a definir'}${o.forn?.documento ? ' · ' + o.forn.documento : ''}`, 8.5, C.cinza, 'normal'); y += 4; }
+    tab(['Peças do almoxarifado', 'Peças do terceiro', 'Serviço do terceiro', 'Total'], [[brl(pE), brl(pT), brl(sT), brl(pE + pT + sT)]], { styles: { halign: 'center', fontSize: 9, lineColor: C.borda, lineWidth: 0.15 } });
+    const docs = o.terceiro_docs || [];
+    if (docs.length) tab(['Documento do terceiro', 'Inclui peças lançadas', 'Inclui o serviço', 'Conferido por'], docs.map(d => [(d.arquivos || []).join(', '), d.pecas ? 'Sim' : 'Não', d.servico ? 'Sim' : 'Não', `${d.por || ''} · ${dataHoraBR(d.em)}`])); }
   if (o.tipo === 'inspecao') { sec('Inspeção'); tab(['Empresa', 'Cobrança', 'Valor do retrabalho'], [[o.forn?.razao_social || '—', MO_COBR[o.inspecao_cobranca] || '—', o.valor_retrabalho ? brl(o.valor_retrabalho) : '—']]); }
   if (D.prz.length) { sec('Prazo repactuado'); tab(['Em', 'De', 'Para', 'Justificativa'], D.prz.map(p => [dataHoraBR(p.em), dataHoraBR(p.anterior), dataHoraBR(p.nova), p.justificativa])); }
   sec('Liberação'); precisa(44);
@@ -419,8 +456,27 @@ async function moPdf(o, D) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...C.cinza); doc.text(`${rot}${D.CO[cid]?.matricula ? ' · mat. ' + D.CO[cid].matricula : ''}${D.CO[cid]?.cargo ? ' · ' + D.CO[cid].cargo : ''}`, x, y + 32); };
   ass(ML, 'Responsável pela manutenção', o.liberado_por, o.liberado_assinatura); ass(ML + 95, 'Recebido por', o.recebido_por, o.recebido_assinatura); y += 38;
   if (o.inconsistencias?.length) { sec('Avisos da checagem'); tab(['Aviso'], o.inconsistencias.map(x => [x])); }
+  // anexos: lista aqui; imagens em páginas próprias; PDFs (nota, orçamento) entram inteiros no final
+  const ehImg = a => /^image\//.test(a.tipo_mime || '') || /\.(jpe?g|png|webp)$/i.test(a.nome_original || ''), ehPdf = a => /pdf/.test(a.tipo_mime || '') || /\.pdf$/i.test(a.nome_original || '');
+  const pdfs = [];
+  if (ANX.length) { sec('Anexos'); tab(['#', 'Arquivo', 'Descrição', 'No PDF'], ANX.map((a, k) => [String(k + 1), a.nome_original || '', a.descricao || '—', ehImg(a) || ehPdf(a) ? 'Página anexa' : 'Só no sistema']));
+    for (const [k, a] of ANX.entries()) {
+      if (ehPdf(a)) { try { pdfs.push([k + 1, a, await (await blobAnexo(a)).arrayBuffer()]); } catch (e) { } continue; }
+      if (!ehImg(a)) continue;
+      try { const url = await new Promise((ok, er) => { blobAnexo(a).then(b => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); }, er); });
+        const im = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = er; i.src = url; });
+        const cv = document.createElement('canvas'), esc2 = Math.min(1, 1800 / Math.max(im.width, im.height)); cv.width = im.width * esc2; cv.height = im.height * esc2; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        doc.addPage(); moldura(); y = TOPO + 4; sec(`Anexo ${k + 1} · ${a.descricao || a.nome_original || ''}`);
+        const mw = W, mh = BASE - y - 2, r = Math.min(mw / cv.width, mh / cv.height), w = cv.width * r, h = cv.height * r;
+        doc.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', ML + (mw - w) / 2, y, w, h); } catch (e) { } } }
   paginarTimbrado(doc, false);
-  doc.save(`OS ${o.numero || ''} ${o.eq?.codigo_frota || ''}.pdf`);
+  const nome = `OS ${o.numero || ''} ${o.eq?.codigo_frota || ''}.pdf`;
+  if (!pdfs.length) { doc.save(nome); return; }
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js');
+  const out = await window.PDFLib.PDFDocument.load(doc.output('arraybuffer'));
+  for (const [, , buf] of pdfs) { try { const src = await window.PDFLib.PDFDocument.load(buf, { ignoreEncryption: true }); (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); } catch (e) { } }
+  const blob = new Blob([await out.save()], { type: 'application/pdf' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
 // ===================== Alerta de OS atrasada (pisca e apita) =====================
