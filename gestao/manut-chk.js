@@ -348,7 +348,7 @@ rota('/manut/checklist', async tela => {
     ${typeof avisoLei === 'function' ? avisoLei('checklist_motorista') : ''}
     <form id="f-chk" class="cartao"><div class="form">
       <label class="campo largo">Equipamento *<select name="equipamento_id" required><option value="">Selecione…</option>${optEq(eqs, eqSel)}</select></label>
-      <label class="campo">Km no painel *<input name="km" inputmode="numeric" required></label><label class="campo">Horímetro<input name="horimetro" inputmode="decimal"></label></div>
+      <label class="campo" id="pu-km">Km no painel *<input name="km" inputmode="numeric" required></label><label class="campo" id="pu-hor">Horímetro<input name="horimetro" inputmode="decimal"></label></div>
       <div id="pu-itens" style="margin-top:10px"><p class="muted">Escolha o equipamento para ver os itens.</p></div>
       <label class="campo" style="margin-top:8px">Observações gerais<input name="observacao"></label>
       <label class="campo">Fotos gerais<input type="file" name="arquivos" multiple accept="image/*"></label>
@@ -358,6 +358,9 @@ rota('/manut/checklist', async tela => {
         <td data-r="Resultado">${c.nao_conformes ? `<span class="tag ${c.bloqueante ? 'vermelho' : 'amarelo'}">${c.nao_conformes} não conforme(s)${c.bloqueante ? ' · bloqueado' : ''}</span>${c.os_id ? ` <a href="#/manut/os/ver/${c.os_id}">ver OS</a>` : ''}` : '<span class="tag verde">Aprovado</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhum checklist ainda.</div>'}</div>`;
   const f = $('#f-chk'); let M = null;
   const carregar = async () => { const eq = f.equipamento_id.value; M = null;
+    // carreta/semirreboque não tem hodômetro: não pede km nem horímetro (Ana, 01/12/2026)
+    const rb = ['carreta', 'bitrem', 'tritrem', 'rodotrem'].includes(eqs.find(x => x.id === eq)?.tipo);
+    $('#pu-km').hidden = rb; $('#pu-hor').hidden = rb; f.km.required = !rb; if (rb) { f.km.value = ''; f.horimetro.value = ''; }
     if (!eq) { $('#pu-itens').innerHTML = '<p class="muted">Escolha o equipamento para ver os itens.</p>'; return; }
     M = await api.rpc('manut_chk_pre_uso', { p_eq: eq }).catch(() => null);
     if (!M) M = { id: null, codigo: '', versao: null, itens: CHECK_PADRAO.map(([t, c], k) => ({ id: 'p' + k, rotulo: t, tipo: 'conforme', critico: c, obrigatorio: true })) };
@@ -372,7 +375,7 @@ rota('/manut/checklist', async tela => {
     if (nok.some(i => i.critico) && !await confirmar('Há item CRÍTICO reprovado: o veículo ficará bloqueado e será aberta OS urgente. Confirmar?', { botao: 'Enviar' })) return;
     await ocupado(e.submitter, async () => { try {
       const fotos = []; for (const i of M.itens) { const fl = R[i.id]._file; delete R[i.id]._file; if (fl) fotos.push([i, fl]); }
-      const [c] = await api.inserir('manut_checklists', { equipamento_id: d.equipamento_id, km: Number(soDigitos(d.km)), horimetro: num(d.horimetro), itens, observacao: d.observacao || null,
+      const [c] = await api.inserir('manut_checklists', { equipamento_id: d.equipamento_id, km: d.km ? Number(soDigitos(d.km)) : null, horimetro: d.horimetro ? num(d.horimetro) : null, itens, observacao: d.observacao || null,
         modelo_id: M.id, modelo_versao: M.versao, respostas: R });
       for (const [i, fl] of fotos) await anexar('manut_checklist', c.id, [fl], ('Item: ' + i.rotulo).slice(0, 200));
       if (d.arquivos?.length) await anexar('manut_checklist', c.id, d.arquivos);

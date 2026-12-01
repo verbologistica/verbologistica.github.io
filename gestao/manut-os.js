@@ -130,7 +130,7 @@ async function moForm(tela, o = null) {
     const cl = moClasse(e?.tipo); $('#b-km').hidden = cl === 'reboque'; f.km_entrada.required = cl !== 'reboque' && !!e;
     if (e && cl !== 'reboque' && !f.km_entrada.value && e.km_atual != null) f.km_entrada.placeholder = 'último: ' + Number(e.km_atual).toLocaleString('pt-BR'); };
   const vis = () => { const t = f.querySelector('[name=tipo]:checked')?.value, sos = f.querySelector('[name=atendimento]:checked')?.value === 'sos', ext = f.querySelector('[name=oficina]:checked')?.value === 'externa';
-    $('#b-atd').hidden = t !== 'corretiva'; if ($('#b-prev')) $('#b-prev').hidden = t !== 'preventiva'; $('#b-sos1').hidden = !(t === 'corretiva' && sos); $('#b-forn').hidden = !(ext || t === 'inspecao'); };
+    $('#b-atd').hidden = t !== 'corretiva'; if ($('#b-prev')) $('#b-prev').hidden = t !== 'preventiva'; $('#b-sos1').hidden = !(t === 'corretiva' && sos) || $('#b-km').hidden;   // carreta/semirreboque não tem hodômetro $('#b-forn').hidden = !(ext || t === 'inspecao'); };
   const prevSel = o ? (await api.listar('manut_os_planos', `os_id=eq.${o.id}&ativo=eq.true&select=plano_equipamento_id`).catch(() => [])).map(x => x.plano_equipamento_id) : estado.params.get('pe') ? [estado.params.get('pe')] : null;
   const planos = () => typeof mpCarregarPlanos === 'function' && mpCarregarPlanos($('#mo-planos'), f.equipamento_id.value, prevSel, f);
   f.equipamento_id.onchange = () => { unis(); planos(); }; f.addEventListener('change', vis); unis(); vis(); planos();
@@ -142,7 +142,7 @@ async function moForm(tela, o = null) {
     if (new Date(d.previsao_liberacao) <= new Date(d.aberta_em)) return aviso('A previsão de liberação precisa ser depois da abertura.', true);
     const kmn = v => v ? Number(soDigitos(v)) : null, cl = moClasse(eq?.tipo);
     const dados = { equipamento_id: d.equipamento_id, unidades: us, veiculo_id: us.length === 1 ? us[0] : null, tipo: d.tipo, atendimento: d.tipo === 'corretiva' ? d.atendimento : null,
-      km_sos_inicial: d.tipo === 'corretiva' && d.atendimento === 'sos' ? kmn(d.km_sos_inicial) : null,
+      km_sos_inicial: d.tipo === 'corretiva' && d.atendimento === 'sos' && cl !== 'reboque' ? kmn(d.km_sos_inicial) : null,
       aberta_em: moISO(d.aberta_em), previsao_liberacao: moISO(d.previsao_liberacao), km_entrada: cl === 'reboque' ? null : kmn(d.km_entrada), km: cl === 'reboque' ? null : kmn(d.km_entrada),
       prioridade: d.prioridade, equipamento_parado: !!d.equipamento_parado, problema: d.problema, oficina: d.oficina || 'interna', fornecedor_id: d.fornecedor_id || null };
     await ocupado(e.submitter, async () => { try {
@@ -343,7 +343,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     const r = await modal(`<form><h2>Liberação do equipamento</h2><div class="form">
       <label class="campo">Data e hora da liberação *<input type="datetime-local" name="liberado_em" required value="${o.liberado_em ? moLocal(o.liberado_em) : agoraLocal()}"></label>
       ${cl !== 'reboque' ? `<label class="campo">Km de saída *<input name="km_saida" inputmode="numeric" required value="${o.km_saida ?? ''}" placeholder="entrada: ${o.km_entrada ?? '—'}"></label>` : ''}
-      ${o.atendimento === 'sos' ? `<label class="campo">Km inicial do SOS *<input name="km_sos_inicial" inputmode="numeric" required value="${o.km_sos_inicial ?? ''}"></label><label class="campo">Km final do SOS *<input name="km_sos_final" inputmode="numeric" required value="${o.km_sos_final ?? ''}"></label>` : ''}
+      ${o.atendimento === 'sos' && cl !== 'reboque' ? `<label class="campo">Km inicial do SOS *<input name="km_sos_inicial" inputmode="numeric" required value="${o.km_sos_inicial ?? ''}"></label><label class="campo">Km final do SOS *<input name="km_sos_final" inputmode="numeric" required value="${o.km_sos_final ?? ''}"></label>` : ''}
       <label class="campo largo">Responsável pela manutenção *<select name="liberado_por" required>${moOptColab(cs, o.liberado_por || '')}</select><span class="muted" id="i1" style="font-size:12px"></span></label>
       <div class="largo"><div class="muted">Assinatura do responsável pela manutenção *</div><canvas class="mo-ass" id="a1"></canvas><button type="button" class="btn peq" id="l1">Limpar</button></div>
       <label class="campo largo">Quem recebeu o equipamento (motorista ou operação) *<select name="recebido_por" required>${moOptColab(cs, o.recebido_por || '')}</select><span class="muted" id="i2" style="font-size:12px"></span></label>
@@ -356,7 +356,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     if (!r) return;
     const kmn = v => v ? Number(soDigitos(v)) : null;
     try { await api.alterar('manut_os', `id=eq.${id}`, { liberado_em: moISO(r.liberado_em), liberado_por: r.liberado_por, liberado_assinatura: A1.png(), recebido_por: r.recebido_por, recebido_assinatura: A2.png(), recebido_em: moISO(r.liberado_em),
-        ...(cl !== 'reboque' ? { km_saida: kmn(r.km_saida) } : {}), ...(o.atendimento === 'sos' ? { km_sos_inicial: kmn(r.km_sos_inicial), km_sos_final: kmn(r.km_sos_final) } : {}) });
+        ...(cl !== 'reboque' ? { km_saida: kmn(r.km_saida) } : {}), ...(o.atendimento === 'sos' && cl !== 'reboque' ? { km_sos_inicial: kmn(r.km_sos_inicial), km_sos_final: kmn(r.km_sos_final) } : {}) });
       aviso('Liberação registrada. Agora encerre a OS.'); navegar(); } catch (err) { falha(err); } });
 
   // encerrar
@@ -395,9 +395,9 @@ async function moPdf(o, D) {
   moldura();
   T(`Ordem de serviço ${o.numero || ''}`, 16); y += 6;
   T(`${o.eq?.codigo_frota || ''} · ${D.afet.map(moUni).join(' / ')} · ${MO_TIPOS[o.tipo] || o.tipo}${o.atendimento ? ' · ' + (o.atendimento === 'sos' ? 'SOS' : 'na base') : ''} · ${(ST_OS[o.status] || [o.status])[0]}${o.validacao ? ' · ' + MO_VAL[o.validacao][0] : ''}`, 9, C.cinza, 'normal'); y += 6;
-  tab(['Abertura', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' ? ['Km SOS'] : [])],
+  tab(['Abertura', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? ['Km SOS'] : [])],
     [[dataHoraBR(o.aberta_em || o.criado_em), dataHoraBR(o.previsao_liberacao) || '—', dataHoraBR(o.liberado_em) || '—', moDur(o.aberta_em || o.criado_em, o.liberado_em),
-      ...(D.cl !== 'reboque' ? [`${o.km_entrada ?? '—'} → ${o.km_saida ?? '—'}`] : []), ...(o.atendimento === 'sos' ? [`${o.km_sos_inicial ?? '—'} → ${o.km_sos_final ?? '—'}`] : [])]], { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
+      ...(D.cl !== 'reboque' ? [`${o.km_entrada ?? '—'} → ${o.km_saida ?? '—'}`] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? [`${o.km_sos_inicial ?? '—'} → ${o.km_sos_final ?? '—'}`] : [])]], { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
   sec('Relato e problemas por unidade');
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.texto); const rl = doc.splitTextToSize(o.problema || '', W); precisa(rl.length * 4 + 4); doc.text(rl, ML, y); y += rl.length * 4 + 2;
   if (D.fal.length) tab(['Unidade', 'Componente', 'Localização', 'Problema'], D.fal.map(f => [moUni(D.U[f.veiculo_id]), D.C[f.componente]?.nome || f.componente, moLoc(f) || '—', f.descricao]));
