@@ -209,7 +209,7 @@ rota('/operacao/jornadas/creare', async tela => {
       <li><b>Acima de 12h</b>: a torre registra o que aconteceu e a ação tomada. Enquanto faltar, a linha pisca, o sistema apita e os painéis não podem ser exportados.</li>
       <li>Referências: Lei 13.103/2015 e CLT art. 235-C. Confirmar com o jurídico, inclusive o que o acordo coletivo permite.</li></ul>
       <p class="muted" style="margin-top:8px">${Object.entries(JC.COR).map(([k, c]) => `<span style="white-space:nowrap;margin-right:10px"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-right:4px"></i>${JC.NOME[k]}</span>`).join('')}</p></div></div>`;
-  if (pend.length && typeof moBip === 'function') moBip();
+  if (pend.length && (typeof torreSomOk !== 'function' || torreSomOk()) && typeof moBip === 'function') moBip();
   const f = $('#jc-f', tela), ir = d => { location.hash = base + new URLSearchParams({ de: d.de, ate: d.ate, ...(d.mot ? { mot: d.mot } : {}), ...(d.alertas ? { alertas: '1' } : {}) }); };
   f.onsubmit = e => { e.preventDefault(); ir(formDados(f)); };
   $$('[data-per]', tela).forEach(b => b.onclick = () => { const n = +b.dataset.per; ir({ ...formDados(f), de: somaDias(hoje, -n + (n === 1 ? 0 : 1)), ate: n === 1 ? somaDias(hoje, -1) : hoje }); });

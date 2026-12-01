@@ -55,6 +55,11 @@ async function torrePendencias() {
   return { saP, jor, seg, total: saP.length + jor.length + seg.length, em: Date.now() };
 }
 let _torreP = null, _torreMudo = 0;
+// pausar som 10 min (Ana, 01/12/2026): guardado neste navegador, vale para todos os alertas da operação; o aviso continua na tela
+try { _torreMudo = Number(localStorage.getItem('vg-torre-mudo')) || 0; } catch (e) { }
+function torreSomOk() { return Date.now() >= _torreMudo; }
+const torreHora = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const torreMudoTxt = () => torreSomOk() ? '🔕 Pausar som 10 min' : '🔇 Som pausado até ' + torreHora(_torreMudo) + ' · reativar';
 async function torreChecar() {
   if (!estado.usuario || !tem('administrador', 'operacao')) return;
   try { _torreP = await torrePendencias(); } catch (e) { return; }
@@ -68,9 +73,10 @@ async function torreChecar() {
     <span>${[saP.length && `${saP.length} tempo(s) sem apontamento`, jor.length && `${jor.length} jornada(s) acima de 12h`, seg.length && `${seg.length} alerta(s) de segurança validado(s) pelo Creare`].filter(Boolean).join(' · ')}</span>
     <a href="#/operacao/pendencias" style="background:rgba(0,0,0,.18);border:1px solid currentColor;border-radius:8px;padding:4px 10px;text-decoration:none">Ver e justificar</a>
     <span style="font-weight:600">Os painéis só podem ser exportados depois das justificativas.</span>
-    <button type="button" id="torre-mudo">${Date.now() < _torreMudo ? 'Som pausado' : 'Pausar som 10 min'}</button>`;
-  $('#torre-mudo').onclick = () => { _torreMudo = Date.now() + 10 * 6e4; $('#torre-mudo').textContent = 'Som pausado'; };
-  if (Date.now() >= _torreMudo && typeof moBip === 'function') moBip();
+    <button type="button" id="torre-mudo">${torreMudoTxt()}</button>`;
+  $('#torre-mudo').onclick = ev => { ev.preventDefault(); ev.stopPropagation(); _torreMudo = torreSomOk() ? Date.now() + 10 * 6e4 : 0;
+    try { localStorage.setItem('vg-torre-mudo', String(_torreMudo)); } catch (e) { } $('#torre-mudo').textContent = torreMudoTxt(); };
+  if (torreSomOk() && typeof moBip === 'function') moBip();
 }
 setInterval(torreChecar, 60000); setTimeout(torreChecar, 9000);
 
@@ -111,7 +117,7 @@ rota('/operacao/seguranca/tratativas', async tela => {
   if (!document.getElementById('jc-css') && !document.getElementById('jc-css-st')) document.head.insertAdjacentHTML('beforeend', '<style id="jc-css-st">@keyframes jcPisca{0%,100%{background:#FDE7E7}50%{background:#fff}} tr.jc-pend>td{animation:jcPisca 1s steps(1) infinite}</style>');
   $('#st-f').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); location.hash = '#/operacao/seguranca/tratativas?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
   $$('[data-st]', tela).forEach(b => b.onclick = async () => { const e = ev[+b.dataset.st]; if (await torreSegTratar(e, trat(e.id))) navegar(); });
-  if (pend.length && typeof moBip === 'function') moBip();
+  if (pend.length && torreSomOk() && typeof moBip === 'function') moBip();
 });
 // no painel de Segurança: faixa piscando com os alertas validados sem tratativa e o caminho para registrar
 if (ROTAS['/operacao/seguranca']) {
