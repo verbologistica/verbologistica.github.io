@@ -130,7 +130,7 @@ async function moForm(tela, o = null) {
     const cl = moClasse(e?.tipo); $('#b-km').hidden = cl === 'reboque'; f.km_entrada.required = cl !== 'reboque' && !!e;
     if (e && cl !== 'reboque' && !f.km_entrada.value && e.km_atual != null) f.km_entrada.placeholder = 'último: ' + Number(e.km_atual).toLocaleString('pt-BR'); };
   const vis = () => { const t = f.querySelector('[name=tipo]:checked')?.value, sos = f.querySelector('[name=atendimento]:checked')?.value === 'sos', ext = f.querySelector('[name=oficina]:checked')?.value === 'externa';
-    $('#b-atd').hidden = t !== 'corretiva'; if ($('#b-prev')) $('#b-prev').hidden = t !== 'preventiva'; $('#b-sos1').hidden = !(t === 'corretiva' && sos) || $('#b-km').hidden;   // carreta/semirreboque não tem hodômetro $('#b-forn').hidden = !(ext || t === 'inspecao'); };
+    $('#b-atd').hidden = t !== 'corretiva'; if ($('#b-prev')) $('#b-prev').hidden = t !== 'preventiva'; $('#b-sos1').hidden = !(t === 'corretiva' && sos) || $('#b-km').hidden; /* carreta/semirreboque não tem hodômetro */ $('#b-forn').hidden = !(ext || t === 'inspecao'); };
   const prevSel = o ? (await api.listar('manut_os_planos', `os_id=eq.${o.id}&ativo=eq.true&select=plano_equipamento_id`).catch(() => [])).map(x => x.plano_equipamento_id) : estado.params.get('pe') ? [estado.params.get('pe')] : null;
   const planos = () => typeof mpCarregarPlanos === 'function' && mpCarregarPlanos($('#mo-planos'), f.equipamento_id.value, prevSel, f);
   f.equipamento_id.onchange = () => { unis(); planos(); }; f.addEventListener('change', vis); unis(); vis(); planos();
