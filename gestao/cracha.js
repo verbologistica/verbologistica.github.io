@@ -253,6 +253,10 @@ async function crPDF(lista, { grafica = true } = {}) {
 }
 
 // ===================== Tela: Crachás =====================
+// bloqueio (Ana, 01/12/2026): crachá só sai com matrícula cadastrada (evita crachá fora do padrão)
+async function crBloqueioMatricula(cs) {
+  await modal(`<div><h2>Crachá bloqueado</h2><p>Para emitir o crachá no padrão Verbo, o colaborador precisa ter a <b>matrícula</b> cadastrada.</p><p>Cadastre a matrícula de:</p><ul>${cs.map(c => `<li><b>${esc(c.nome)}</b> — <a href="#/rh/colaboradores/editar/${c.id}" data-fechar>cadastrar matrícula</a></li>`).join('')}</ul><p class="muted">Depois de cadastrar, volte em Crachás e emita normalmente.</p><div class="rodape"><button type="button" class="btn prim" data-fechar>Entendi</button></div></div>`);
+}
 rota('/rh/crachas', async tela => {
   if (!editaRH()) { tela.innerHTML = '<div class="cartao vazio">Sem permissão.</div>'; return; }
   const cols = await api.listar('colaboradores', 'select=id,nome,nome_social,matricula,status,cargo_id,setor_id,foto_cracha_caminho,cracha_gerado_em&ativo=eq.true&status=neq.desligado&order=nome');
@@ -261,7 +265,7 @@ rota('/rh/crachas', async tela => {
   tela.innerHTML = `<div class="topo"><div><h1>Crachás</h1><p class="sub">Crachá no padrão Verbo (CR80 · 54 × 85,6 mm, frente e verso), pronto para a gráfica. Usa a <b>foto do crachá</b> do cadastro do colaborador.</p></div></div>
     <div class="cr-grade">
       <div class="cartao cr-ctrl">
-        <label class="campo">Colaborador<select id="cr-col"><option value="">Selecione…</option>${cols.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}${c.matricula ? ' · ' + esc(c.matricula) : ''}${c.foto_cracha_caminho ? '' : ' (sem foto do crachá)'}</option>`).join('')}</select></label>
+        <label class="campo">Colaborador<select id="cr-col"><option value="">Selecione…</option>${cols.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}${c.matricula ? ' · ' + esc(c.matricula) : ''}${c.foto_cracha_caminho ? '' : ' (sem foto do crachá)'}${(c.matricula || '').trim() ? '' : ' (sem matrícula: bloqueado)'}</option>`).join('')}</select></label>
         <div id="cr-form"><p class="muted">Selecione o colaborador para montar o crachá.</p></div>
       </div>
       <div class="cartao cr-prev"><div class="cr-lados"><figure><canvas id="cr-f"></canvas><figcaption>Frente</figcaption></figure><figure><canvas id="cr-v"></canvas><figcaption>Verso</figcaption></figure></div>
@@ -270,8 +274,8 @@ rota('/rh/crachas', async tela => {
     <div class="cartao"><div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">Lote para a gráfica</h2><div class="muted">Um PDF com frente e verso de cada colaborador marcado, com sangria e marcas de corte.</div></div>
       <button class="btn prim" id="cr-lote">⬇ PDF do lote</button></div>
       <div class="cr-lote-filtro"><input id="cr-busca" placeholder="Buscar colaborador…"><label class="check"><input type="checkbox" id="cr-so-novos"> Só quem nunca teve crachá gerado</label><button type="button" class="btn peq" id="cr-todos">Marcar todos visíveis</button><button type="button" class="btn peq" id="cr-nenhum">Desmarcar</button></div>
-      <div class="cr-lote-lista">${cols.map(c => `<label class="check cr-li" data-nome="${esc(semAcento(c.nome))}" data-novo="${c.cracha_gerado_em ? '0' : '1'}"><input type="checkbox" value="${c.id}" ${c.foto_cracha_caminho ? '' : 'disabled'}>
-        <span><b>${esc(c.nome)}</b> <span class="muted">${esc(CG[c.cargo_id] || '')}</span>${c.foto_cracha_caminho ? '' : ' <span class="tag amarelo">sem foto do crachá</span>'}${c.cracha_gerado_em ? ` <span class="tag verde">gerado em ${dataBR(c.cracha_gerado_em.slice(0, 10))}</span>` : ''}</span></label>`).join('')}</div></div>`;
+      <div class="cr-lote-lista">${cols.map(c => `<label class="check cr-li" data-nome="${esc(semAcento(c.nome))}" data-novo="${c.cracha_gerado_em ? '0' : '1'}"><input type="checkbox" value="${c.id}" ${c.foto_cracha_caminho && (c.matricula || '').trim() ? '' : 'disabled'}>
+        <span><b>${esc(c.nome)}</b> <span class="muted">${esc(CG[c.cargo_id] || '')}</span>${c.foto_cracha_caminho ? '' : ' <span class="tag amarelo">sem foto do crachá</span>'}${(c.matricula || '').trim() ? '' : ' <span class="tag vermelho">sem matrícula · bloqueado</span>'}${c.cracha_gerado_em ? ` <span class="tag verde">gerado em ${dataBR(c.cracha_gerado_em.slice(0, 10))}</span>` : ''}</span></label>`).join('')}</div></div>`;
 
   const A = await crAtivos().catch(err => { falha(err); return null; }); if (!A) return;
   const cvF = $('#cr-f'), cvV = $('#cr-v');
@@ -289,7 +293,7 @@ rota('/rh/crachas', async tela => {
     if (!col) { box.innerHTML = '<p class="muted">Selecione o colaborador para montar o crachá.</p>'; d = vazio; desenhar(); d = null; return; }
     box.innerHTML = '<p class="muted">Carregando…</p>';
     d = await crDados(col);
-    box.innerHTML = `${d.foto ? '' : `<div class="alerta-obs" style="margin-bottom:10px">Este colaborador ainda não tem a <b>foto do crachá</b>. Envie aqui ou no cadastro dele.</div>`}
+    box.innerHTML = `${(col.matricula || '').trim() ? '' : `<div class="alerta-obs" style="margin-bottom:10px;border-left:4px solid #EB5757"><b>Crachá bloqueado:</b> este colaborador não tem matrícula. Cadastre a matrícula para emitir o crachá. <a class="btn peq" href="#/rh/colaboradores/editar/${col.id}">Cadastrar matrícula</a></div>`}${d.foto ? '' : `<div class="alerta-obs" style="margin-bottom:10px">Este colaborador ainda não tem a <b>foto do crachá</b>. Envie aqui ou no cadastro dele.</div>`}
       <div class="form" style="grid-template-columns:1fr">
         <label class="campo">Nome no crachá<input id="cr-nome" value="${esc(d.nome)}" maxlength="40"><small class="muted">Sugestão: primeiro e último nome. Nome completo vai no verso.</small></label>
         <label class="campo">Foto do crachá ${d.foto ? '(trocar)' : '*'}<input type="file" id="cr-foto" accept="image/*"></label>
@@ -317,7 +321,7 @@ rota('/rh/crachas', async tela => {
         d.foto = await crFotoDe(col.foto_cracha_caminho); d.ajuste = {}; $('#cr-zoom').value = 1; desenhar(); aviso('Foto do crachá salva no cadastro.'); } catch (err) { falha(err); } };
     $('#cr-salvar').onclick = e => ocupado(e.currentTarget, async () => { try {
       await api.alterar('colaboradores', `id=eq.${col.id}`, { cracha_nome: d.nome === nomeCrachaPadrao(col) ? null : d.nome, cracha_ajuste: d.ajuste }); aviso('Crachá salvo: nome e enquadramento ficam guardados.'); } catch (err) { falha(err); } });
-    const exigeFoto = () => { if (!d.foto) { aviso('Envie a foto do crachá antes de gerar o arquivo.', true); return false; } return true; };
+    const exigeFoto = () => { if (!(col.matricula || '').trim()) { crBloqueioMatricula([col]); return false; } if (!d.foto) { aviso('Envie a foto do crachá antes de gerar o arquivo.', true); return false; } return true; };
     $('#cr-pdf-g').onclick = e => exigeFoto() && ocupado(e.currentTarget, async () => { try { const doc = await crPDF([d], { grafica: true }); doc.save(crNomeArq(d, 'gráfica') + '.pdf');
       await api.alterar('colaboradores', `id=eq.${col.id}`, { cracha_gerado_em: new Date().toISOString(), cracha_nome: d.nome === nomeCrachaPadrao(col) ? null : d.nome, cracha_ajuste: d.ajuste }).catch(() => {}); } catch (err) { falha(err); } });
     $('#cr-pdf').onclick = e => exigeFoto() && ocupado(e.currentTarget, async () => { try { (await crPDF([d], { grafica: false })).save(crNomeArq(d) + '.pdf'); } catch (err) { falha(err); } });
@@ -353,6 +357,7 @@ rota('/rh/crachas', async tela => {
     if (!ids.length) return aviso('Marque ao menos um colaborador (com foto do crachá).', true);
     try {
       const cs = await api.listar('colaboradores', `id=in.(${ids.join(',')})&select=*&order=nome`);
+      const semM = cs.filter(c => !(c.matricula || '').trim()); if (semM.length) return crBloqueioMatricula(semM);
       const lista = []; for (const c of cs) lista.push(await crDados(c));
       (await crPDF(lista, { grafica: true })).save(`Crachás para a gráfica ${hojeISO()} (${lista.length}).pdf`);
       await api.alterar('colaboradores', `id=in.(${ids.join(',')})`, { cracha_gerado_em: new Date().toISOString() }).catch(() => {});
