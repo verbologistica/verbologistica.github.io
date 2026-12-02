@@ -560,10 +560,10 @@ const GUIAS = {
   '#/rh/colaboradores': { rota: '#/rh/colaboradores/ver/', param: 'aba', itens: [['dados', 'Dados'], ['docs', 'Documentos'], ['deps', 'Dependentes'], ['admissao', 'Admissão'], ['ferias', 'Férias'], ['treinamentos', 'Treinamentos'],
     ['avaliacoes', 'Avaliações'], ['disciplinar', 'Disciplinar'], ['patrimonio', 'Patrimônio e EPI'], ['ssma', 'Saúde e segurança'], ['desligamento', 'Desligamento'], ['gerados', 'Documentos gerados']] },
   '#/rh/admissoes': { rota: '#/rh/admissoes', param: 'aba', itens: [['processos', 'Processos'], ['agenda', 'Agenda de treinamentos'], ['indicadores', 'Indicadores']] },
-  '#/planos': { rota: '#/planos', param: 'ver', itens: [['minhas', 'No meu nome'], ['criadas', 'Que eu abri'], ['planos', 'Reuniões, auditorias e outros'], ['todas', 'Todas as ações']] },
-  '#/financeiro/pagar': { rota: '#/financeiro/pagar', param: 'aba', itens: [['variaveis', 'Despesas variáveis'], ['fixas', 'Contas fixas mensais'], ['todas', 'Todas']] },
+  '#/planos': { rota: '#/planos', param: 'ver', itens: [['todas', 'Todas as ações'], ['minhas', 'No meu nome'], ['criadas', 'Que eu abri'], ['planos', 'Reuniões, auditorias e outros']] },
+  '#/financeiro/pagar': { rota: '#/financeiro/pagar', param: 'aba', itens: [['todas', 'Todas'], ['variaveis', 'Despesas variáveis'], ['fixas', 'Contas fixas mensais']] },
   '#/rh/treinamentos': { rota: '#/rh/treinamentos', param: 'aba', itens: [['matriz', 'Matriz de capacitação'], ['programacao', 'Programação anual'], ['obrigatoriedade', 'Quem precisa de cada treinamento'], ['turmas', 'Turmas realizadas'], ['catalogo', 'Catálogo']] },
-  '#/rh/ferias': { rota: '#/rh/ferias', param: 'aba', itens: [['saldos', 'Saldos a programar'], ['programacao', 'Programação'], ['todos', 'Todos os períodos']] },
+  '#/rh/ferias': { rota: '#/rh/ferias', param: 'aba', itens: [['todos', 'Todos os períodos'], ['saldos', 'Saldos a programar'], ['programacao', 'Programação']] },
   '#/ssma/documentos': { rota: '#/ssma/documentos', param: 'aba', itens: [['vencimentos', 'Painel preditivo de vencimentos'], ['corporativos', 'Documentos corporativos']] },
   '#/operacao/abastecimentos': { rota: '#/operacao/abastecimentos', param: 'aba', itens: [['lancamentos', 'Lançamentos'], ['painel', 'Consumo e custos'], ['faturas', 'Faturas dos postos'], ['app', 'App dos motoristas']] },
 };
@@ -1509,9 +1509,9 @@ function ligarTabelaAcoes(tela, acs) {
 }
 rota('/planos', async tela => {
   const gestor = tem('administrador', 'diretoria');
-  const ver = estado.params.get('ver') || 'minhas';
+  const ver = estado.params.get('ver') || 'todas';
   const abertas = !temTodos(pLista('sit', 'todas'));
-  const ABAS = [['minhas', 'No meu nome'], ['criadas', 'Que eu abri'], ['planos', 'Reuniões, auditorias e outros'], ['todas', 'Todas as ações']];
+  const ABAS = [['todas', 'Todas as ações'], ['minhas', 'No meu nome'], ['criadas', 'Que eu abri'], ['planos', 'Reuniões, auditorias e outros']];
   const url = m => '#/planos?' + new URLSearchParams({ ver, ...m }).toString();
   const topo = (sub) => `<div class="topo"><div><h1>Planos de ação</h1><p class="sub">${sub}</p></div>
       <div class="acoes"><button class="btn" id="lancar-acoes">+ Ações em plano existente</button><button class="btn prim" id="novo-plano">+ Novo plano</button></div></div>

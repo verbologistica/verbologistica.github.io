@@ -21,12 +21,13 @@ const TIPO = {
 const FORMAS_BAIXA = ['Pix', 'Boleto', 'Transferência (TED/DOC)', 'Cartão', 'Débito automático', 'Cheque', 'Dinheiro', 'Outro'];
 const clientes = f => cad('clientes', 'select=id,nome,nome_fantasia,documento,ativo,boleto,prazo_faturamento_dias&order=nome', f);
 
-const ABAS_PAGAR = [['variaveis', 'Despesas variáveis'], ['fixas', 'Contas fixas mensais'], ['todas', 'Todas']];
+// "Todas" sempre primeiro e aberta por padrão (Ana, 02/12/2026)
+const ABAS_PAGAR = [['todas', 'Todas'], ['variaveis', 'Despesas variáveis'], ['fixas', 'Contas fixas mensais']];
 const abasPagar = aba => `<div class="abas">${ABAS_PAGAR.map(([k, t]) => `<a href="#/financeiro/pagar?aba=${k}" class="${k === aba ? 'ativa' : ''}">${t}</a>`).join('')}</div>`;
 
 async function listaTitulos(tela, tipo) {
   const T = TIPO[tipo];
-  const aba = tipo === 'pagar' ? (estado.params.get('aba') || 'variaveis') : 'todas';
+  const aba = tipo === 'pagar' ? (estado.params.get('aba') || 'todas') : 'todas';
   if (tipo === 'pagar') await api.rpc('gerar_contas_fixas').catch(() => 0);   // lança os meses das contas fixas (não duplica)
   if (aba === 'fixas') return listaFixas(tela);
   const sts = pLista('status', 'todas'), st = sts.length === 1 ? sts[0] : 'varios';

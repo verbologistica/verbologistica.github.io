@@ -308,12 +308,12 @@ async function mcPedirPeca(osId) {
 
 // ===================== Almoxarifado: pedidos de cadastro =====================
 rota('/almox/pedidos-cadastro', async tela => {
-  const qs = new URLSearchParams(location.hash.split('?')[1] || ''), sit = qs.get('sit') || 'pendente';
+  const qs = new URLSearchParams(location.hash.split('?')[1] || ''), sit = qs.get('sit') || 'todos';
   const ps = await api.listar('almox_pedidos_cadastro', `ativo=eq.true${sit === 'todos' ? '' : '&situacao=eq.' + sit}&order=criado_em.desc&limit=300&select=*,item:almox_itens(codigo,descricao),os:manut_os(numero)`);
   const pessoas = await api.listar('v_colaboradores_basico', 'select=id,nome,matricula').catch(() => []), P = Object.fromEntries(pessoas.map(p => [p.id, p]));
   const ed = tem('administrador', 'almoxarifado');
   tela.innerHTML = `<div class="topo"><div><h1>Pedidos de cadastro de peça</h1><p class="sub">A manutenção só lança na OS peças cadastradas no almoxarifado. Quando a peça não existe, o mecânico ou a analista pede o cadastro aqui.</p></div>
-    <div class="acoes">${[['pendente', 'Pendentes'], ['aprovado', 'Cadastrados'], ['recusado', 'Recusados'], ['todos', 'Todos']].map(([k, t]) => `<a class="btn ${k === sit ? 'prim' : ''}" href="#/almox/pedidos-cadastro?sit=${k}">${t}</a>`).join('')}</div></div>
+    <div class="acoes">${[['todos', 'Todos'], ['pendente', 'Pendentes'], ['aprovado', 'Cadastrados'], ['recusado', 'Recusados']].map(([k, t]) => `<a class="btn ${k === sit ? 'prim' : ''}" href="#/almox/pedidos-cadastro?sit=${k}">${t}</a>`).join('')}</div></div>
     <div class="cartao">${ps.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Pedido em</th><th>Peça</th><th>Onde é usada</th><th>OS</th><th>Pedido por</th><th>Situação</th><th></th></tr></thead><tbody>
       ${ps.map(p => `<tr><td data-r="Pedido em">${dataHoraBR(p.criado_em)}</td><td data-r="Peça"><b>${esc(p.descricao)}</b><div class="muted" style="font-size:12px">${esc([p.marca, p.referencia && 'ref. ' + p.referencia, p.unidade, p.categoria].filter(Boolean).join(' · '))}${p.observacao ? '<br>' + esc(p.observacao) : ''}</div></td>
         <td data-r="Onde é usada">${esc(p.aplicacao || '—')}</td><td data-r="OS">${p.os_id ? `<a href="#/manut/os/ver/${p.os_id}">${esc(p.os?.numero || 'ver')}</a>` : '—'}</td><td data-r="Pedido por">${esc(P[p.solicitante_colab]?.nome || '—')}</td>

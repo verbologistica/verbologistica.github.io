@@ -823,7 +823,7 @@ rota('/rh/talentos', async tela => {
 const SIT_FER = { aquisitivo: ['Em aquisição', ''], a_programar: ['A programar', 'azul'], vencendo: ['Vence em 90 dias', 'amarelo'], vencido: ['Vencido — pagar em dobro', 'vermelho'], programado: ['Programado', 'verde'] };
 const ST_PROG = { planejada: ['Planejada', ''], aprovada: ['Aprovada', 'azul'], aviso_emitido: ['Aviso emitido', 'azul'], em_gozo: ['Em gozo', 'verde'], concluida: ['Concluída', ''], cancelada: ['Cancelada', ''] };
 rota('/rh/ferias', async tela => {
-  const aba = estado.params.get('aba') || 'saldos';
+  const aba = estado.params.get('aba') || 'todos';
   const [sal, progs] = await Promise.all([api.listar('v_ferias_saldo', 'order=limite_concessivo'),
     api.listar('ferias_programacoes', `select=*,colab:colaboradores(id,nome)&ativo=eq.true&status=neq.cancelada&fim=gte.${somaDias(hojeISO(), -60)}&order=inicio`)]);
   const abertos = sal.filter(s => s.situacao !== 'aquisitivo' && s.situacao !== 'programado');
@@ -832,7 +832,7 @@ rota('/rh/ferias', async tela => {
       ${editaRH() ? '<div class="acoes"><button class="btn" id="gerar-per">Atualizar períodos</button></div>' : ''}</div>
     <div class="grade" style="margin-bottom:12px">${['vencido', 'vencendo', 'a_programar'].map(k => `<div class="cartao kpi ${k !== 'a_programar' && sal.some(s => s.situacao === k) ? 'alerta' : ''}"><div class="n">${sal.filter(s => s.situacao === k).length}</div><div class="r">${SIT_FER[k][0]}</div></div>`).join('')}
       <div class="cartao kpi"><div class="n">${progs.filter(p => p.inicio <= somaDias(hojeISO(), 45) && p.fim >= hojeISO()).length}</div><div class="r">em férias ou saindo em 45 dias</div></div></div>
-    <div class="abas">${[['saldos', 'Saldos a programar'], ['programacao', 'Programação'], ['todos', 'Todos os períodos']].map(([k, t]) => `<a href="#/rh/ferias?aba=${k}" class="${k === aba ? 'ativa' : ''}">${t}</a>`).join('')}</div>
+    <div class="abas">${[['todos', 'Todos os períodos'], ['saldos', 'Saldos a programar'], ['programacao', 'Programação']].map(([k, t]) => `<a href="#/rh/ferias?aba=${k}" class="${k === aba ? 'ativa' : ''}">${t}</a>`).join('')}</div>
     <div class="cartao">${aba === 'programacao' ? (progs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Colaborador</th><th>Início</th><th>Fim</th><th>Dias</th><th>Abono</th><th>Aviso até</th><th>Pagar até</th><th>Situação</th></tr></thead><tbody>
         ${progs.map(p => { const avisoAte = somaDias(p.inicio, -30); return `<tr class="clicavel" data-prog="${p.id}"><td data-r="Colaborador">${esc(p.colab?.nome || '')}</td><td data-r="Início">${dataBR(p.inicio)}</td><td data-r="Fim">${dataBR(p.fim)}</td><td data-r="Dias">${p.dias}</td><td data-r="Abono">${p.abono_dias || '—'}</td>
           <td data-r="Aviso até">${dataBR(avisoAte)}${['planejada', 'aprovada'].includes(p.status) && avisoAte < hojeISO() ? ' <span class="tag vermelho">atrasado</span>' : ''}</td><td data-r="Pagar até">${dataBR(p.pagamento_ate)}</td>

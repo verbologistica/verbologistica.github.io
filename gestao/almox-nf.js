@@ -130,7 +130,7 @@ const nfLinhasDe = (r, e, dest) => r.servico ? [{ entrada_id: e.id, linha: 1, de
 rota('/almox/notas', async tela => {
   nfCss(); if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
   document.body.classList.add('pl-largo'); if (typeof vgCardsCss === 'function') vgCardsCss();
-  const P = estado.params, st = P.get('status') || 'rascunho';
+  const P = estado.params, st = P.get('status') || 'todas';
   let E, I, F, FT;
   try { [E, I, F, FT] = await Promise.all([
     api.listar('almox_nf_entradas', 'select=*,pedidos(numero,conta_id),pedido_faturamentos(numero,tipo_documento),titulos(numero,conta_id)&order=criado_em&limit=1000'),
@@ -156,7 +156,7 @@ rota('/almox/notas', async tela => {
       ${card('#E2B93B', 'ampulheta', 'Em conferência', n('rascunho'), `${brl(vEst)} em itens de estoque a lançar`)}
       ${card('#1E8E57', 'relogio', 'Confirmadas', n('confirmada'), 'entrada lançada no estoque')}
       ${card('#9AA5B1', 'alerta', 'Sem entrada no estoque', n('sem_estoque'), 'só serviço ou consumo direto')}</div>
-    <div class="abas" style="margin-bottom:10px">${[['rascunho', 'Em conferência'], ['confirmada', 'Confirmadas'], ['sem_estoque', 'Sem estoque'], ['todas', 'Todas']].map(([k, t]) => `<a class="aba${st === k ? ' ativa' : ''}" href="#/almox/receber?aba=notas&status=${k}">${t}</a>`).join('')}</div>
+    <div class="abas" style="margin-bottom:10px">${[['todas', 'Todas'], ['rascunho', 'Em conferência'], ['confirmada', 'Confirmadas'], ['sem_estoque', 'Sem estoque']].map(([k, t]) => `<a class="aba${st === k ? ' ativa' : ''}" href="#/almox/receber?aba=notas&status=${k}">${t}</a>`).join('')}</div>
     ${lote && lista.length ? `<div class="cartao" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-left:4px solid #0B8457"><div style="flex:1;min-width:260px"><b>Várias de uma vez</b><div class="muted" style="font-size:13px">Marque as notas (ou todas). <b>Ler itens</b> puxa os itens do XML/PDF das que ainda estão sem itens, já com o destino sugerido pela conta. <b>Confirmar</b> lança estoque, patrimônio e o recebimento do pedido; itens de estoque sem cadastro são cadastrados com a descrição da nota.</div></div><button type="button" class="btn" id="nf-ler-lote" disabled>Ler itens</button><button type="button" class="btn prim" id="nf-lote" disabled>Confirmar selecionadas</button></div>` : ''}
     <div class="cartao">${lista.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr>${lote ? '<th style="width:34px"><input type="checkbox" id="nf-todas" title="Selecionar todas"></th>' : ''}<th>Faturamento</th><th>Nota</th><th>Fornecedor</th><th>Pedido</th><th>Emissão</th><th class="num">Valor</th><th>Linhas</th><th>Lida de</th><th>Situação</th><th></th></tr></thead><tbody>
       ${lista.map(e => { const s = NF_ST[e.status] || [e.status, '']; return `<tr>${lote ? `<td><input type="checkbox" data-sel="${e.id}"></td>` : ''}<td class="nowrap"><b>${esc(e.pedido_faturamentos?.numero || e.titulos?.numero || '—')}</b></td><td class="nowrap">${esc(e.pedido_faturamentos?.tipo_documento || 'NF')} ${esc(e.nf_numero || '—')}${/fatura/i.test(e.pedido_faturamentos?.tipo_documento || '') ? ' <span class="tag amarelo" title="Faturamento futuro: a nota do mês será vinculada depois">aguarda NF do mês</span>' : ''}</td><td>${esc(forn(e.fornecedor_id))}</td><td class="nowrap">${esc(e.pedidos?.numero || '—')}</td>
