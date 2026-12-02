@@ -358,7 +358,7 @@ async function parcExportar(tabela, ls) {
     return cb; };
   const cobr = v => v === 'fixa_mensal' ? 'Fixo mensal' : v === 'diaria' ? 'Diária' : v || '';
   const conhecidos = [
-    ['ativo', 'Ativo', sn], [P.nome, tabela === 'fornecedores' ? 'Razão social' : 'Nome'], ['nome_fantasia', 'Nome fantasia'], ['documento', 'CNPJ / CPF', fmtDoc],
+    ['ativo', 'Ativo', sn], [P.nome, tabela === 'fornecedores' ? 'Razão social' : 'Nome'], ['nome_fantasia', 'Nome fantasia'], ['tipo_pessoa', 'Tipo de pessoa'], ['documento', 'CNPJ / CPF', fmtDoc],
     ['inscricao_estadual', 'Inscrição estadual'], ['situacao_cadastral', 'Situação na Receita'], ['atividade_principal', 'Atividade principal (CNAE)'],
     ['categorias', 'Categorias', v => (v || []).join(', ')], ['categoria', 'Categoria principal'], ['apelidos', 'Apelidos', v => (v || []).join(', ')],
     ['contato', 'Contato'], ['email', 'E-mail'], ['telefone', 'Telefone'], ['telefone2', 'Telefone 2'],
@@ -367,7 +367,7 @@ async function parcExportar(tabela, ls) {
     ['condicao_padrao', 'Condição combinada'], ['conta_padrao_id', 'Conta padrão do plano', v => { const c = plano.find(p => p.id === v); return c ? c.codigo + ' ' + c.nome : ''; }],
     ['app_motorista', 'Aparece no app do motorista', sn], ['observacoes', 'Observações'],
     ['banco', 'Banco (campo antigo)', bn], ['agencia', 'Agência (campo antigo)'], ['conta', 'Conta (campo antigo)'], ['chave_pix', 'Chave Pix (campo antigo)'],
-    ['consultado_em', 'Consultado na Receita em', dt], ['criado_em', 'Cadastrado em', dt], ['atualizado_em', 'Atualizado em', dt]];
+    ['id_legado', 'Código no sistema antigo'], ['consultado_em', 'Consultado na Receita em', dt], ['criado_em', 'Cadastrado em', dt], ['atualizado_em', 'Atualizado em', dt]];
   const fora = new Set(['id', 'dados_bancarios', 'dados_receita', ...conhecidos.map(c => c[0])]);
   const extras = [...new Set(ls.flatMap(x => Object.keys(x)))].filter(k => !fora.has(k) && !/_id$|_por$/.test(k));
   const cab = [...conhecidos.map(c => c[1]), ...extras.map(k => k.replace(/_/g, ' ')), 'Qtd. de contas',
