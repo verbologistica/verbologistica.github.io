@@ -622,3 +622,58 @@ async function mfPdfPedido(D) {
       $$('.cartao.vazio', tela).forEach(x => x.remove());
       $('.topo', tela)?.insertAdjacentHTML('afterend', `<div class="cartao"><h2>Fechamentos de OS de terceiro (${ls.length})</h2><ul class="lista-simples">${ls.map(x => `<li><span><b>${esc(x.numero)}</b> · ${esc(x.fornecedor || '')} · ${brl(x.valor)} <span class="muted">· ${esc(MF_ETAPA[x.etapa] || '')}</span></span><a class="btn peq prim" href="#/manut/fechamento/ver/${x.id}">Analisar</a></li>`).join('')}</ul></div>`); };
     nova.__mf = true; rota('/aprovacoes', nova); } }
+
+/* ===== Plano de contas e centro de custo da contabilidade (v312): obrigatórios em todos os lançamentos e recado de sugestão ===== */
+const PCC_CONTA = ['conta_id', 'conta', 'g_conta'], PCC_CC = ['centro_custo_id', 'cc', 'fx_cc', 'g_cc'];
+const pccSugestao = (conta, cc) => {
+  if (!conta || !cc) return '';
+  const k = conta.codigo || '', c = cc.codigo || '', tp = conta.tipo;
+  const ccNome = cod => (estado.cache.centros_custo || []).find(x => x.codigo === cod)?.nome || cod;
+  if ((tp === 'receita' || tp === 'deducao') && c !== '2.1.1.1') return `Receita normalmente vai no centro <b>${esc(ccNome('2.1.1.1'))}</b>.`;
+  if (c === '2.1.1.1' && tp !== 'receita' && tp !== 'deducao') return 'O centro <b>Receita</b> é só para receitas. Para despesa, use o centro da área que gerou o gasto.';
+  if (/^4\.1\.1\.01\.00[12]/.test(k) && c === '2.1.9.2') return 'Combustível de veículo de apoio: a conta mais adequada é <b>4.1.1.01.003 Combustível veículos de apoio</b>.';
+  if (k === '4.1.1.01.003' && /^2\.1\.1\.[34]/.test(c)) return 'Combustível de cavalo/carreta: a conta mais adequada é <b>4.1.1.01.001 Diesel S10</b> (ou S500).';
+  if (/^4\.2\.1/.test(k) && c !== '2.1.1.2') return `Pessoal da frota normalmente vai no centro <b>${esc(ccNome('2.1.1.2'))}</b>. Se for pessoal administrativo, a conta é do grupo <b>5.1.1</b>.`;
+  if (/^5\.1\.1/.test(k) && c === '2.1.1.2') return 'Motoristas: a conta mais adequada é do grupo <b>4.2.1 Pessoal da frota</b>.';
+  if (/^4\./.test(k) && /^1\./.test(c)) {
+    const s = /^4\.1\.2/.test(k) ? '2.1.9.5' : /^4\.1\.3/.test(k) ? '2.1.9.6' : /^4\.1\.5|^4\.2\.1/.test(k) ? '2.1.1.2' : /^4\.3\.1\.01\.003/.test(k) ? '2.1.9.3' : '2.1.1.3';
+    return `Custo da operação lançado em centro administrativo. Confira; o mais comum é <b>${esc(ccNome(s))}</b>.`; }
+  if (/^5\.1/.test(k) && /^2\.1\.1\.[234]/.test(c)) return 'Despesa administrativa em centro de frota/motoristas. Confira; o mais comum é o centro administrativo da área (1.1.1.x) ou <b>2.1.9.1 Administrativo</b> da unidade.';
+  if (/^4\.1\.3/.test(k) && !/^2\.1\.(9\.6|1\.[34])/.test(c)) return `Pneus normalmente vão no centro <b>${esc(ccNome('2.1.9.6'))}</b> ou no do cavalo/carreta.`;
+  if (/^4\.1\.2/.test(k) && !/^2\.1\.(9\.[56]|1\.[34]|9\.2)/.test(c)) return `Manutenção de frota normalmente vai no centro <b>${esc(ccNome('2.1.9.5'))}</b> ou no do cavalo/carreta.`;
+  return '';
+};
+async function pccAvaliar(el) {
+  const box = el.closest('tr') || el.closest('form') || el.closest('.modal') || document;
+  const sc = PCC_CONTA.map(n => box.querySelector(`select[name="${n}"]`)).find(Boolean), sk = PCC_CC.map(n => box.querySelector(`select[name="${n}"]`)).find(Boolean);
+  const alvo = sk || sc; if (!alvo) return;
+  const [cs, ccs] = await Promise.all([contas().catch(() => []), centros().catch(() => [])]);
+  const conta = sc && cs.find(c => c.id === sc.value), cc = sk && (estado.cache.centros_custo || ccs).find(c => c.id === sk.value);
+  let msg = pccSugestao(conta, cc);
+  const fsel = box.querySelector('select[name="fornecedor_id"], select[name="fornecedor"]');
+  if (!msg && conta && fsel?.value) { const f = (estado.cache.fornecedores || []).find(x => x.id === fsel.value);
+    const pad = f?.conta_padrao_id && cs.find(c => c.id === f.conta_padrao_id);
+    if (pad && pad.id !== conta.id && pad.codigo.split('.').slice(0, 2).join('.') !== conta.codigo.split('.').slice(0, 2).join('.')) msg = `Este fornecedor costuma ser lançado em <b>${esc(pad.codigo + ' ' + pad.nome)}</b>. Confira se a conta escolhida está certa.`; }
+  let n = alvo.parentElement.querySelector(':scope > .pcc-aviso');
+  if (!msg) { n?.remove(); return; }
+  if (!n) { n = document.createElement('div'); n.className = 'pcc-aviso'; n.style.cssText = 'margin-top:4px;padding:6px 8px;border-radius:6px;background:#FFF7E0;border:1px solid #F0C36D;color:#6B4E00;font-size:12px;font-weight:400;line-height:1.35'; alvo.after(n); }
+  n.innerHTML = '💡 Sugestão: ' + msg;
+}
+function pccPreparar(raiz) {
+  if (/^#\/(cadastros\/(plano_contas|centros_custo)|config)/.test(location.hash)) return;
+  $$('select', raiz).forEach(s => {
+    if (s.dataset.pcc || !(PCC_CONTA.includes(s.name) || PCC_CC.includes(s.name))) return;
+    if (s.closest('.filtros, form.filtros, [data-livre]')) return;
+    s.dataset.pcc = '1';
+    if (![...s.options].some(o => o.value === '')) { const o = new Option('Selecione…', ''); s.insertBefore(o, s.firstChild); if (![...s.options].some(x => x.defaultSelected)) s.value = ''; }
+    else if (/^(—|Nenhum)$/.test(s.options[0]?.text || '')) s.options[0].text = 'Selecione…';
+    s.required = true;
+    const lab = s.closest('label'); if (lab && !lab.querySelector('.pcc-obr')) { const t = [...lab.childNodes].find(x => x.nodeType === 3 && x.textContent.trim()); if (t) t.after(Object.assign(document.createElement('span'), { className: 'pcc-obr', textContent: ' *', style: 'color:#C0392B' })); }
+    s.addEventListener('change', () => pccAvaliar(s));
+    if (s.value) pccAvaliar(s);
+  });
+}
+new MutationObserver(ms => { if (ms.some(m => m.addedNodes.length)) pccPreparar(document); }).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('change', e => { const f = e.target.closest?.('select[name="fornecedor_id"], select[name="fornecedor"]'); if (f) { const box = f.closest('form') || document; const s = box.querySelector('select[data-pcc]'); if (s) pccAvaliar(s); } });
+/* obrigatório só quando o campo está visível (seções escondidas do formulário não travam o envio) */
+document.addEventListener('click', e => { if (e.target.closest?.('button[type="submit"], form button:not([type]), input[type="submit"]')) $$('select[data-pcc]').forEach(s => { s.required = !!s.offsetParent && !s.disabled; }); }, true);

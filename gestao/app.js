@@ -304,7 +304,9 @@ async function cad(tabela, consulta, forcar = false) {
   return estado.cache[tabela];
 }
 const contas = f => cad('plano_contas', 'select=id,codigo,nome,tipo,aceita_lancamento,ativo&order=codigo', f);
-const centros = f => cad('centros_custo', 'select=id,codigo,nome,ativo&order=nome', f);
+/* centros de custo da contabilidade: só o último nível aceita lançamento; rótulo com código e unidade */
+const rotuloCC = (c, ls) => { if (!c.codigo || /^ANT-/.test(c.codigo)) return c.nome; const g = (c.codigo.match(/^\d+\.\d+/) || [])[0]; const u = g && g !== c.codigo && c.codigo.startsWith('2.') ? ls.find(x => x.codigo === g) : null; return c.codigo + ' · ' + c.nome + (u ? ' — ' + u.nome : ''); };
+const centros = f => cad('centros_custo', 'select=id,codigo,nome,ativo,aceita_lancamento,centro_pai_id,natureza&order=codigo', f).then(ls => { if (!ls._cc) { const base = ls.map(x => ({ codigo: x.codigo, nome: x.nome })); ls.forEach(c => { c.nome_cc = c.nome; c.nome = rotuloCC(c, base); }); ls._cc = 1; } return ls.filter(c => c.aceita_lancamento !== false || !c.ativo); });
 const usuarios = f => cad('usuarios', 'select=id,nome,email,ativo,centro_custo_id&order=nome', f);
 // fornecedor com CNPJ, para distinguir lojas/franquias de mesma razão social
 const rotForn = f => f ? [f.razao_social + (f.nome_fantasia && f.nome_fantasia !== f.razao_social ? ` (${f.nome_fantasia})` : ''), f.documento ? fmtDoc(f.documento) : ''].filter(Boolean).join(' · ') : '—';
@@ -324,11 +326,13 @@ const opcoes = (arr, valor, rotulo, sel, vazio = '') =>
   (vazio !== null ? `<option value="">${esc(vazio)}</option>` : '') +
   arr.map(x => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(rotulo(x))}</option>`).join('');
 
+/* no ativo/passivo só entram as contas que fazem sentido pagar/receber (fundo fixo, estoques, adiantamentos, imobilizado, cauções, financiamentos) */
+const PC_INVEST = /^(1\.1\.1\.01|1\.1\.3|1\.1\.4|1\.1\.6|1\.2|2\.1\.4|2\.1\.5|2\.2\.1)\./;
 async function opcoesContas(sel, tipos) {
-  const cs = (await contas()).filter(c => c.ativo && (!tipos || tipos.includes(c.tipo)));
+  const cs = (await contas()).filter(c => c.ativo && !/^ANT-/.test(c.codigo) && (!tipos || tipos.includes(c.tipo)) && (!tipos || c.tipo !== 'investimento' || PC_INVEST.test(c.codigo + '.')));
   let html = '<option value="">Selecione…</option>', grupo = '';
   for (const c of cs) {
-    if (!c.aceita_lancamento) { if (grupo) html += '</optgroup>'; html += `<optgroup label="${esc(c.codigo + ' ' + c.nome)}">`; grupo = c.codigo; continue; }
+    if (!c.aceita_lancamento) { if ((c.codigo.match(/\./g) || []).length !== 3) continue; if (grupo) html += '</optgroup>'; html += `<optgroup label="${esc(c.codigo + ' ' + c.nome)}">`; grupo = c.codigo; continue; }
     html += `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.codigo + ' ' + c.nome)}</option>`;
   }
   return html + (grupo ? '</optgroup>' : '');

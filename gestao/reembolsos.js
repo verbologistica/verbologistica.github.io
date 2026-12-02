@@ -117,7 +117,7 @@ async function formReembolso(tela, r = null) {
   const quemIni = adtFixo ? (adtFixo.colaborador_id ? 'u:' + adtFixo.colaborador_id : 'p:' + adtFixo.pessoa_sem_login_id)
     : ['fundo_fixo', 'adt_fundo'].includes(estado.params.get('custeio')) ? '' : 'u:' + estado.usuario.id;
   const adtsAbertos = await api.listar('adiantamentos', 'select=id,numero,valor,motivo,colaborador_id,pessoa_sem_login_id&status=in.(pago,prestando_contas)&order=numero').catch(() => []);
-  const ccPadrao = r?.centro_custo_id || estado.usuario.centro_custo_id || ccs.find(c => c.codigo === 'GERAL')?.id;
+  const ccPadrao = r?.centro_custo_id || null;
   const contaOutros = (await contas()).filter(c => /^outr/i.test(c.nome)).map(c => c.id);
   tela.innerHTML = `
     <div class="topo"><div><h1>${r ? 'Corrigir lançamento ' + esc(r.numero) : custeioIni === 'reembolso' ? 'Lançar reembolso' : custeioIni === 'fundo_fixo' ? 'Lançar despesa do Fundo Fixo' : 'Lançar despesa da prestação de contas'}</h1>
@@ -134,7 +134,7 @@ async function formReembolso(tela, r = null) {
       <label class="campo" id="campo-adt" hidden>Adiantamento<select name="adiantamento_id" ${adtFixo ? 'disabled' : ''}></select></label>
       <label class="campo">Data da despesa<input type="date" name="data_despesa" required max="${hojeISO()}" value="${r?.data_despesa || hojeISO()}"></label>
       <label class="campo">Valor (R$)<input name="valor" inputmode="decimal" required placeholder="0,00" value="${r ? String(r.valor).replace('.', ',') : ''}"></label>
-      <label class="campo" data-so-despesa>Categoria<select name="conta_id" required>${await opcoesContas(r?.conta_id)}</select></label>
+      <label class="campo" data-so-despesa>Categoria<select name="conta_id" required>${await opcoesContas(r?.conta_id, ['custo', 'despesa', 'financeiro', 'investimento'])}</select></label>
       <label class="campo" id="campo-outros" ${r?.categoria_outros ? '' : 'hidden'}>Qual despesa?<input name="categoria_outros" value="${esc(r?.categoria_outros || '')}" placeholder="Descreva a categoria"></label>
       <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, ccPadrao, null)}</select></label>
       <label class="campo" data-so-despesa>Veículo (se houver)<select name="veiculo_id">${opcoes(vs.filter(v => v.ativo), null, v => v.placa + (v.modelo ? ' · ' + v.modelo : ''), r?.veiculo_id, 'Nenhum')}</select></label>

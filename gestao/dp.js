@@ -274,7 +274,7 @@ async function lancarFolhaFinanceiro(comp, mes, anteriores = []) {
   const [a, m] = mes.split('-').map(Number);           // competência; pagamento no mês seguinte
   const vSal = diaUtil(m === 12 ? a + 1 : a, m === 12 ? 0 : m, 5), v20 = diaFixoAntecipa(m === 12 ? a + 1 : a, m === 12 ? 0 : m, 20);
   const contaPor = cod => planoC.find(c => c.codigo === cod)?.id || '';
-  const cMot = contaPor('3.6'), cAdm = contaPor('4.6');
+  const cMot = contaPor('4.2.1.01.001'), cAdm = contaPor('5.1.1.01.001');
   const contasOpt = sel => `<option value="">—</option>${planoC.filter(c => c.ativo !== false && c.aceita_lancamento !== false).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.codigo + ' ' + c.nome)}</option>`).join('')}`;
   const ccOpt = sel => `<option value="">—</option>${ccs.filter(c => c.ativo !== false).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}`;
   const ant = id => anteriores.find(x => x.colaborador_id === id);

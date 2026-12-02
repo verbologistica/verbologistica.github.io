@@ -223,7 +223,7 @@ async function formParceiro(tela, tabela, x = null) {
           <label class="campo"><span id="lbl-fx-dia">Vence todo dia *</span><input name="fx_dia" type="number" min="1" max="31" value="${ct?.dia_vencimento ?? ''}" placeholder="1 a 31"></label>
           <label class="campo"><span id="lbl-fx-ini">Cobrar a partir de *</span><input type="date" name="fx_inicio" value="${ct?.inicio || hojeISO().slice(0, 8) + '01'}"></label>
           <label class="campo">Serviço até (cancelamento)<input type="date" name="fx_fim" value="${ct?.fim || ''}"></label>
-          <label class="campo">Centro de custo<select name="fx_cc">${opcoes((ccsP || []).filter(c => c.ativo || c.id === ct?.centro_custo_id), null, c => c.nome, ct?.centro_custo_id || (ccsP || []).find(c => c.codigo === 'GERAL')?.id, null)}</select></label>
+          <label class="campo">Centro de custo<select name="fx_cc">${opcoes((ccsP || []).filter(c => c.ativo || c.id === ct?.centro_custo_id), null, c => c.nome, ct?.centro_custo_id || null, 'Selecione…')}</select></label>
           <div class="largo fx-diaria"><div class="muted" style="margin-bottom:4px">Dias de trabalho (deixe todos desmarcados se for todos os dias)</div><div class="chips">
             ${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((n, i) => `<label class="chip"><input type="checkbox" name="fx_dow_${i}" ${ct?.dias_semana?.includes(i) ? 'checked' : ''}> ${n}</label>`).join('')}</div></div>
           <label class="campo fx-diaria">Quem confere os dias no fechamento<select name="fx_resp"><option value="">Financeiro</option>${usP.map(u => `<option value="${u.id}" ${u.id === ct?.responsavel_id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
@@ -234,7 +234,7 @@ async function formParceiro(tela, tabela, x = null) {
           .map(([v, t]) => `<option value="${v}" ${(x?.prazo_faturamento_dias == null ? '' : [0, 7, 10, 14, 15, 21, 28, 30, 35, 45, 60, 90, 120].includes(x.prazo_faturamento_dias) ? String(x.prazo_faturamento_dias) : 'outro') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="campo" id="campo-prazo-outro">Prazo (dias)<input name="prazo" type="number" min="0" max="365" value="${x?.prazo_faturamento_dias ?? ''}" placeholder="Ex.: 40"></label>
         <label class="campo">Condição combinada<input name="condicao_padrao" value="${esc(x?.condicao_padrao || '')}" placeholder="Ex.: quinzenal, fechamento dia 15"></label>
-        ${tabela === 'fornecedores' ? `<label class="campo largo">Conta padrão do plano de contas<select name="conta_padrao_id">${await opcoesContas(x?.conta_padrao_id)}</select></label>` : ''}
+        ${tabela === 'fornecedores' ? `<label class="campo largo">Conta padrão do plano de contas<select name="conta_padrao_id">${await opcoesContas(x?.conta_padrao_id, ['custo', 'despesa', 'financeiro', 'investimento'])}</select></label>` : ''}
       </div>
       <h2 style="margin-top:16px">Dados bancários</h2><div id="contas">${contasIni.map(linhaConta).join('')}</div>
       <button type="button" class="btn peq" id="mais-conta">+ Adicionar conta</button></div>

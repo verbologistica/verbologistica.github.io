@@ -61,7 +61,7 @@ async function formRequisicao(tela, r = null) {
     tela.innerHTML = '<div class="cartao vazio">Esta requisição não pode mais ser alterada.</div>'; return;
   }
   const [ccs, itens] = await Promise.all([centros(), r ? api.listar('requisicao_itens', `requisicao_id=eq.${r.id}&order=id`) : []]);
-  const ccPadrao = r?.centro_custo_id || estado.usuario.centro_custo_id || ccs.find(c => c.codigo === 'GERAL')?.id;
+  const ccPadrao = r?.centro_custo_id || null;
   const temAprov = r ? (await api.listar('anexos', `entidade=eq.requisicao&entidade_id=eq.${r.id}&descricao=eq.${encodeURIComponent('Aprovação do gestor')}&cancelado_em=is.null&select=id`).catch(() => [])).length > 0 : false;
   const linhaItem = (i = {}) => `<tr class="item">
       <td data-r="Descrição"><input name="i_desc" value="${esc(i.descricao || '')}" placeholder="Ex.: pneu 295/80 R22,5 liso" aria-label="Descrição"></td>

@@ -56,7 +56,7 @@ rota('/adiantamentos/novo', async tela => {
     editaFin() ? api.listar('contas_bancarias', 'select=*&ativo=eq.true&order=nome').catch(() => []) : [],
     editaFin() ? api.listar('v_saldos_contas', 'select=id,saldo').catch(() => []) : []]);
   const fundoF = bs.find(b => b.tipo === 'fundo_fixo'), doFundo = estado.params.get('origem') === 'fundo';
-  const ccPadrao = estado.usuario.centro_custo_id || ccs.find(c => c.codigo === 'GERAL')?.id;
+  const ccPadrao = null;
   tela.innerHTML = `
     <div class="topo"><div><h1>${editaFin() ? 'Novo adiantamento' : 'Pedir adiantamento'}</h1><p class="sub">Depois de aprovado, o Financeiro entrega o valor. A prestação de contas vence ${5} dias após o retorno.</p></div></div>
     <form class="cartao form" id="f-adt">
@@ -399,7 +399,7 @@ async function modalAdtRetroativo({ quem = '' } = {}) {
       <label class="campo">Saiu de<select name="conta" required>${bs.map(b => `<option value="${b.id}">${esc(b.nome)}</option>`).join('')}</select></label>
       <label class="campo">Forma<select name="forma" required>${FORMAS_DIN.map(x => `<option>${x}</option>`).join('')}</select></label>
       <label class="campo">Prestar contas até<input type="date" name="prazo"></label>
-      <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, ccs.find(c => c.codigo === 'GERAL')?.id, null)}</select></label>
+      <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, 'Selecione…')}</select></label>
       <label class="campo largo"><span><input type="checkbox" name="lancar" checked> Lançar a saída do dinheiro no extrato da conta escolhida</span>
         <span class="muted">Desmarque só se essa saída já estiver registrada no extrato (por exemplo, importada do banco ou lançada em Contas a pagar), para não contar duas vezes.</span></label>
       <label class="campo largo">Observação<input name="obs"></label>
