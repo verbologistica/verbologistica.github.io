@@ -97,6 +97,7 @@ function rotasParceiros(tabela) {
     tela.innerHTML = `
       <div class="topo"><div><h1>${P.titulo}</h1><p class="sub">${ls.length} cadastro(s)</p></div>
         <div class="acoes"><a class="btn" href="#/cadastros/${tabela}${inativos ? '' : '?inativos=1'}">${inativos ? 'Ocultar inativos' : 'Mostrar inativos'}</a>
+        <button type="button" class="btn" id="parcXls" title="Excel com todos os dados do cadastro, todas as contas bancárias e chaves Pix (respeita a busca e o filtro de inativos)">⬇ Excel completo</button><button type="button" class="btn" id="parcPdf">⬇ PDF da tela</button>
         ${P.edita() ? `<a class="btn prim" href="#/cadastros/${tabela}/novo">+ Novo ${P.um}</a>` : ''}</div></div>
       <form class="filtros" id="filtros"><input name="q" value="${esc(estado.params.get('q') || '')}" placeholder="Buscar por nome, CNPJ/CPF, cidade ou categoria" style="min-width:280px"><button class="btn">Buscar</button></form>
       <div class="cartao">${ls.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Razão social / nome</th><th>CNPJ / CPF</th><th>Cidade</th><th>Pagamento</th><th></th></tr></thead><tbody>
@@ -107,6 +108,8 @@ function rotasParceiros(tabela) {
           <td data-r="Pagamento">${x.cobranca === 'fixa_mensal' ? '<span class="tag amarelo">Fixo mensal</span> ' : x.cobranca === 'diaria' ? '<span class="tag amarelo">Diária</span> ' : ''}${x.boleto ? '<span class="tag azul">Boleto</span> ' : ''}${x.prazo_faturamento_dias != null ? (x.prazo_faturamento_dias === 0 ? 'À vista' : `${x.prazo_faturamento_dias} dias`) : ''}${(x.dados_bancarios || []).some(c => c.pix_chave) ? ' <span class="tag">Pix</span>' : ''}</td>
           <td>${x.ativo ? '' : '<span class="tag">Inativo</span>'}${x.situacao_cadastral && x.situacao_cadastral !== 'ATIVA' ? ` <span class="tag vermelho">${esc(x.situacao_cadastral)}</span>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="vazio">Nenhum cadastro encontrado.</div>'}</div>`;
+    $('#parcXls').onclick = e => ocupado(e.currentTarget, async () => { try { await parcExportar(tabela, ls); } catch (err) { falha(err); } });
+    $('#parcPdf').onclick = e => ocupado(e.currentTarget, async () => { try { await exportarTelaPDF(tela); } catch (err) { falha(err); } });
     $('#filtros').onsubmit = e => { e.preventDefault(); const q = formDados(e.target).q;
       location.hash = `#/cadastros/${tabela}?${new URLSearchParams({ ...(q ? { q } : {}), ...(inativos ? { inativos: 1 } : {}) })}`; };
   });
@@ -338,3 +341,59 @@ async function formParceiro(tela, tabela, x = null) {
 
 rotasParceiros('fornecedores');
 rotasParceiros('clientes');
+
+/* Exportação completa de fornecedores/clientes: todos os campos do cadastro + todas as contas bancárias e chaves Pix */
+async function parcExportar(tabela, ls) {
+  const P = PARC[tabela];
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  const bancos = await listaBancos();
+  const plano = tabela === 'fornecedores' ? await contas().catch(() => []) : [];
+  const ids = ls.map(x => x.id);
+  const recs = tabela === 'fornecedores' && ids.length ? await api.listar('contas_recorrentes', 'select=fornecedor_id,descricao,valor,dia_vencimento,ativo&ativo=eq.true').catch(() => []) : [];
+  const sn = v => v === true ? 'Sim' : v === false ? 'Não' : '';
+  const dt = v => v ? dataHoraBR(v) : '';
+  const bn = c => c ? (nomeBanco(c, bancos) || c) : '';
+  const contasDe = x => { const cb = Array.isArray(x.dados_bancarios) ? x.dados_bancarios.filter(c => c && (c.banco || c.conta || c.pix_chave)) : [];
+    if (!cb.length && (x.chave_pix || x.banco || x.conta)) return [{ banco: x.banco, agencia: x.agencia, conta: x.conta, pix_chave: x.chave_pix, principal: true, _antigo: true }];
+    return cb; };
+  const cobr = v => v === 'fixa_mensal' ? 'Fixo mensal' : v === 'diaria' ? 'Diária' : v || '';
+  const conhecidos = [
+    ['ativo', 'Ativo', sn], [P.nome, tabela === 'fornecedores' ? 'Razão social' : 'Nome'], ['nome_fantasia', 'Nome fantasia'], ['tipo_pessoa', 'Tipo de pessoa'], ['documento', 'CNPJ / CPF', fmtDoc],
+    ['inscricao_estadual', 'Inscrição estadual'], ['situacao_cadastral', 'Situação na Receita'], ['atividade_principal', 'Atividade principal (CNAE)'],
+    ['categorias', 'Categorias', v => (v || []).join(', ')], ['categoria', 'Categoria principal'], ['apelidos', 'Apelidos', v => (v || []).join(', ')],
+    ['contato', 'Contato'], ['email', 'E-mail'], ['telefone', 'Telefone'], ['telefone2', 'Telefone 2'],
+    ['cep', 'CEP', fmtCEP], ['logradouro', 'Logradouro'], ['numero', 'Número'], ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'UF'],
+    ['cobranca', 'Cobrança', cobr], ['boleto', P.boleto, sn], ['prazo_faturamento_dias', 'Prazo de faturamento (dias)', v => v == null ? '' : v === 0 ? 'À vista' : v],
+    ['condicao_padrao', 'Condição combinada'], ['conta_padrao_id', 'Conta padrão do plano', v => { const c = plano.find(p => p.id === v); return c ? c.codigo + ' ' + c.nome : ''; }],
+    ['app_motorista', 'Aparece no app do motorista', sn], ['observacoes', 'Observações'],
+    ['banco', 'Banco (campo antigo)', bn], ['agencia', 'Agência (campo antigo)'], ['conta', 'Conta (campo antigo)'], ['chave_pix', 'Chave Pix (campo antigo)'],
+    ['id_legado', 'Código no sistema antigo'], ['consultado_em', 'Consultado na Receita em', dt], ['criado_em', 'Cadastrado em', dt], ['atualizado_em', 'Atualizado em', dt]];
+  const fora = new Set(['id', 'dados_bancarios', 'dados_receita', ...conhecidos.map(c => c[0])]);
+  const extras = [...new Set(ls.flatMap(x => Object.keys(x)))].filter(k => !fora.has(k) && !/_id$|_por$/.test(k));
+  const cab = [...conhecidos.map(c => c[1]), ...extras.map(k => k.replace(/_/g, ' ')), 'Qtd. de contas',
+    'Principal · Banco', 'Principal · Agência', 'Principal · Tipo', 'Principal · Conta', 'Principal · Titular', 'Principal · CPF/CNPJ titular', 'Principal · Tipo Pix', 'Principal · Chave Pix',
+    'Todas as contas', 'Todas as chaves Pix'];
+  if (tabela === 'fornecedores') cab.push('Conta fixa mensal ativa');
+  const txtConta = c => [bn(c.banco), c.agencia && 'Ag. ' + c.agencia, c.conta && (c.tipo_conta || 'Conta') + ' ' + c.conta, c.titular && 'Titular: ' + c.titular + (c.titular_documento ? ' (' + fmtDoc(c.titular_documento) + ')' : '')].filter(Boolean).join(' · ');
+  const linhas = ls.map(x => { const cb = contasDe(x), pc = cb.find(c => c.principal) || cb[0] || {};
+    const l = [...conhecidos.map(([k, , f]) => { const v = x[k]; return f ? f(v) : v == null ? '' : v; }),
+      ...extras.map(k => { const v = x[k]; return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v; }), cb.length,
+      bn(pc.banco), pc.agencia || '', pc.tipo_conta || '', pc.conta || '', pc.titular || '', pc.titular_documento ? fmtDoc(pc.titular_documento) : '', pc.pix_tipo || '', pc.pix_chave || '',
+      cb.map(txtConta).filter(Boolean).join('\n'), cb.filter(c => c.pix_chave).map(c => (c.pix_tipo ? c.pix_tipo + ': ' : '') + c.pix_chave).join('\n')];
+    if (tabela === 'fornecedores') l.push(recs.filter(r => r.fornecedor_id === x.id).map(r => [r.descricao, r.valor != null && brl(r.valor), r.dia_vencimento && 'dia ' + r.dia_vencimento].filter(Boolean).join(' · ')).join('\n'));
+    return l; });
+  const cabC = [tabela === 'fornecedores' ? 'Razão social' : 'Nome', 'CNPJ / CPF', 'Ativo', 'Principal', 'Banco', 'Agência', 'Tipo de conta', 'Conta', 'Titular', 'CPF/CNPJ do titular', 'Titular diferente do cadastro?', 'Tipo de chave Pix', 'Chave Pix', 'Origem'];
+  const linC = ls.flatMap(x => contasDe(x).map(c => [x[P.nome] || '', fmtDoc(x.documento) || '', sn(x.ativo), sn(!!c.principal), bn(c.banco), c.agencia || '', c.tipo_conta || '', c.conta || '', c.titular || '',
+    c.titular_documento ? fmtDoc(c.titular_documento) : '', c.titular_documento && x.documento && soDigitos(c.titular_documento) !== soDigitos(x.documento) ? 'SIM — conferir' : '', c.pix_tipo || '', c.pix_chave || '',
+    c._antigo ? 'Cadastro antigo (sem lista de contas)' : 'Dados bancários']));
+  const aba = (cab, lin) => { const ws = XLSX.utils.aoa_to_sheet([cab, ...lin]);
+    ws['!cols'] = cab.map((h, i) => ({ wch: Math.min(50, Math.max(String(h).length, ...lin.map(l => String(l[i] ?? '').split('\n').reduce((m, s) => Math.max(m, s.length), 0))) + 2) }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: cab.length - 1, r: lin.length } }) }; return ws; };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, aba(cab, linhas), P.titulo);
+  XLSX.utils.book_append_sheet(wb, aba(cabC, linC), 'Contas e Pix');
+  const fil = [estado.params?.get('q') && 'Busca: ' + estado.params?.get('q'), estado.params?.get('inativos') === '1' ? 'Inclui inativos' : 'Somente ativos'].filter(Boolean).join(' · ');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[P.titulo + ' — exportação completa'], ['Gerado em ' + dataHoraBR(new Date().toISOString()) + ' por ' + (estado.usuario?.nome || '')], [fil],
+    [ls.length + ' cadastro(s) · ' + linC.length + ' conta(s)/chave(s) Pix'], [], ['Aviso: contém dados bancários e chaves Pix. Compartilhe só com quem precisa.']]), 'Sobre');
+  XLSX.writeFile(wb, `${P.titulo} completo ${hojeISO()}.xlsx`);
+}
