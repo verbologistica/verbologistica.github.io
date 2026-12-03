@@ -229,6 +229,7 @@ async function formColaborador(tela, c = null) {
         ${campo('Cargo', sel('cargo_id', cgs.filter(x => x.ativo).map(x => [x.id, x.nome]), c?.cargo_id, 'Selecione…'))}
         ${campo('Setor', sel('setor_id', ss.filter(x => x.ativo).map(x => [x.id, x.nome]), c?.setor_id, 'Selecione…'))}
         ${campo('Centro de custo', sel('centro_custo_id', ccs.filter(x => x.ativo).map(x => [x.id, x.nome]), c?.centro_custo_id, 'Selecione…'))}
+        ${campo('Plano de contas (folha)', `<select name="conta_id">${await opcoesContas(c?.conta_id || null, ['custo', 'despesa'])}</select>`)}
         ${campo('Tipo de contrato', sel('tipo_contrato', Object.entries(TIPOS_CONTRATO), c?.tipo_contrato || 'clt'))}
         ${campo('Data de admissão', dt('data_admissao'))}
         ${campo('Jornada', inp('jornada', 'placeholder="Ex.: 44h semanais / 12x36"'))}${campo('Horário de trabalho', inp('horario_trabalho', 'placeholder="Ex.: das 07:30 às 17:18"'))}${campo('Horário de intervalo', inp('horario_intervalo', 'placeholder="Ex.: das 12:00 às 13:00"'))}

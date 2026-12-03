@@ -72,6 +72,7 @@ async function formRequisicaoVaga(tela, v = null) {
       <label class="campo">Tipo de contrato${sel('tipo_contrato', Object.entries(TIPOS_CONTRATO), v?.tipo_contrato || 'clt', '—')}</label>
       <label class="campo">Salário proposto (R$)<input name="salario_ofertado" inputmode="decimal" value="${v?.salario_ofertado != null ? Number(v.salario_ofertado).toFixed(2).replace('.', ',') : ''}" placeholder="O RH confere com a faixa do cargo"></label>
       <label class="campo">Centro de custo${sel('centro_custo_id', ccs.filter(c => c.ativo).map(c => [c.id, c.nome]), v?.centro_custo_id, '—')}</label>
+      <label class="campo">Plano de contas (pessoal)<select name="conta_id">${await opcoesContas(v?.conta_id || null, ['custo', 'despesa'])}</select></label>
       <label class="campo">Local de trabalho<input name="local_trabalho" value="${val('local_trabalho')}" placeholder="Ex.: Fazenda X, base Três Lagoas"></label>
       <label class="campo">Cliente / contrato<input name="cliente" value="${val('cliente')}" placeholder="Se a vaga atende um cliente"></label>
       <label class="campo">Escala / horário<input name="escala" value="${val('escala')}" placeholder="Ex.: 12x36, 2MW, comercial"></label>

@@ -624,7 +624,7 @@ async function mfPdfPedido(D) {
     nova.__mf = true; rota('/aprovacoes', nova); } }
 
 /* ===== Plano de contas e centro de custo da contabilidade (v312): obrigatórios em todos os lançamentos e recado de sugestão ===== */
-const PCC_CONTA = ['conta_id', 'conta', 'g_conta'], PCC_CC = ['centro_custo_id', 'cc', 'fx_cc', 'g_cc'];
+const PCC_CONTA = ['conta_id', 'conta', 'g_conta', 'plano'], PCC_CC = ['centro_custo_id', 'cc', 'fx_cc', 'g_cc'];
 const pccSugestao = (conta, cc) => {
   if (!conta || !cc) return '';
   const k = conta.codigo || '', c = cc.codigo || '', tp = conta.tipo;
@@ -663,6 +663,8 @@ function pccPreparar(raiz) {
   if (/^#\/(cadastros\/(plano_contas|centros_custo)|config)/.test(location.hash)) return;
   $$('select', raiz).forEach(s => {
     if (s.dataset.pcc || !(PCC_CONTA.includes(s.name) || PCC_CC.includes(s.name))) return;
+    { const ids = new Set([...s.options].map(o => o.value).filter(Boolean)); const base = PCC_CONTA.includes(s.name) ? (estado.cache.plano_contas || []) : (estado.cache.centros_custo || []);
+      if (ids.size && !base.some(c => ids.has(c.id))) return; }
     if (s.closest('.filtros, form.filtros, [data-livre]')) return;
     s.dataset.pcc = '1';
     if (![...s.options].some(o => o.value === '')) { const o = new Option('Selecione…', ''); s.insertBefore(o, s.firstChild); if (![...s.options].some(x => x.defaultSelected)) s.value = ''; }

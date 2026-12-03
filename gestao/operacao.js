@@ -160,6 +160,7 @@ async function formViagem(tela, v = null) {
       <label class="campo largo">Carga<input name="carga" value="${esc(v?.carga || '')}" placeholder="Ex.: eucalipto em toras, celulose"></label>
       <label class="campo">Peso (t)<input name="peso_t" inputmode="decimal" value="${v?.peso_t ?? ''}"></label><label class="campo">Valor do frete (R$)<input name="valor_frete" inputmode="decimal" value="${v?.valor_frete ?? ''}"></label>
       <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, v?.centro_custo_id, '—')}</select></label>
+      <label class="campo">Plano de contas (receita)<select name="conta_id">${await opcoesContas(v?.conta_id || null, ['receita'])}</select></label>
       <div class="largo"><h3 style="margin:8px 0 4px">Documentos fiscais</h3></div>
       <label class="campo largo" style="background:#F6EFDC;padding:10px;border-radius:8px">Importar XML do CT-e <span class="muted" style="font-weight:400">· preenche chave, nº do CT-e, valor do frete, nota fiscal, origem/destino e peso declarado, e anexa o XML</span>
         <input type="file" id="cte-xml" accept=".xml,text/xml"><input type="hidden" name="cte_xml_json"><small id="cte-xml-ok" class="muted"></small></label>
@@ -203,7 +204,7 @@ async function formViagem(tela, v = null) {
     const arqNf = [...(e.target.arq_nf?.files || [])], arqCte = [...(e.target.arq_cte?.files || []), ...(xmlArq ? [xmlArq] : [])];
     const cx = d.cte_xml_json ? JSON.parse(d.cte_xml_json) : null;
     const dados = { cliente_id: d.cliente_id || null, origem: d.origem, destino: d.destino, saida_prevista: d.saida_prevista ? new Date(d.saida_prevista).toISOString() : null, chegada_prevista: d.chegada_prevista ? new Date(d.chegada_prevista).toISOString() : null,
-      equipamento_id: d.equipamento_id || null, motorista_id: d.motorista_id || null, carga: d.carga || null, peso_t: num(d.peso_t), valor_frete: num(d.valor_frete), documentos: d.documentos || null, centro_custo_id: d.centro_custo_id || null, observacao: d.observacao || null,
+      equipamento_id: d.equipamento_id || null, motorista_id: d.motorista_id || null, carga: d.carga || null, peso_t: num(d.peso_t), valor_frete: num(d.valor_frete), documentos: d.documentos || null, centro_custo_id: d.centro_custo_id || null, conta_id: d.conta_id || null, observacao: d.observacao || null,
       motorista_entrega_id: d.motorista_entrega_id || (chegadaEm ? d.motorista_id || null : null),
       ...(cx ? { cte_xml: cx, cte_emissao: cx.emissao || null } : {}),
       nf_numero: (d.nf_numero || '').trim() || null, cte_numero: (d.cte_numero || '').trim() || null, cte_chave: chave || null, mdfe_numero: (d.mdfe_numero || '').trim() || null,

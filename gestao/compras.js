@@ -76,6 +76,7 @@ async function formRequisicao(tela, r = null) {
     <form class="cartao form" id="f-req">
       <label class="campo largo">Para que é a compra?<input name="justificativa" required value="${esc(r?.justificativa || '')}" placeholder="Ex.: troca dos pneus dianteiros do caminhão ABC-1D23"></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, ccPadrao, null)}</select></label>
+      <label class="campo largo">Plano de contas<select name="conta_id" required>${await opcoesContas(r?.conta_id || null, ['custo', 'despesa', 'investimento'])}</select></label>
       <label class="campo">Precisa até<input type="date" name="data_necessidade" value="${r?.data_necessidade || ''}"></label>
       <label class="campo">Urgência<select name="urgencia">${Object.entries(URGENCIA).map(([v, t]) => `<option value="${v}" ${v === (r?.urgencia || 'normal') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <div class="largo"><b>Itens</b>
@@ -117,7 +118,7 @@ async function formRequisicao(tela, r = null) {
     if (vaiEnviar && !temAprov && !d.arq_aprov.length) return aviso('Anexe a aprovação do gestor para enviar a requisição a Compras (ou salve como rascunho).', true);
     await ocupado(e.submitter, async () => {
       try {
-        const dados = { justificativa: d.justificativa, centro_custo_id: d.cc || null, data_necessidade: d.data_necessidade || null, urgencia: d.urgencia, valor_estimado: total };
+        const dados = { justificativa: d.justificativa, centro_custo_id: d.cc || null, conta_id: d.conta_id || null, data_necessidade: d.data_necessidade || null, urgencia: d.urgencia, valor_estimado: total };
         let id = r?.id, numero = r?.numero;
         if (r) {
           // itens só podem ser trocados com a requisição em rascunho (ou por Compras)

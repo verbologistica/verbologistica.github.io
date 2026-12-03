@@ -73,6 +73,7 @@ rota('/adiantamentos/novo', async tela => {
       <label class="campo">Data de saída<input type="date" name="data_saida" value="${hojeISO()}"></label>
       <label class="campo">Data de retorno<input type="date" name="data_retorno"></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, ccPadrao, null)}</select></label>
+      <label class="campo largo">Plano de contas (despesa prevista)<select name="plano" required>${await opcoesContas(null, ['custo', 'despesa'])}</select></label>
       <div class="largo acoes"><button class="btn prim">Enviar para aprovação</button><a class="btn" href="javascript:history.back()">Cancelar</a></div>
     </form>`;
   const f = $('#f-adt');
@@ -99,10 +100,11 @@ rota('/adiantamentos/novo', async tela => {
           const id = await api.rpc('registrar_adiantamento_entregue', { p_colaborador: quemDados.colaborador_id, p_pessoa: quemDados.colaborador_id ? null : quemDados.pessoa_sem_login_id,
             p_valor: v, p_motivo: d.motivo, p_data_entrega: d.data_entrega || hojeISO(), p_conta: d.origem, p_forma: d.forma, p_lancar_saida: true,
             p_prazo: null, p_cc: d.cc || null, p_obs: null });
+          if (d.plano) await api.rpc('adiantamento_plano', { p_id: id, p_conta: d.plano });
           await anexar('adiantamento', id, d.arquivos);
           aviso('Adiantamento registrado como entregue' + (d.origem === fundoF?.id ? ' e lançado no Fundo Fixo.' : '.')); location.hash = '#/adiantamentos/ver/' + id; return;
         }
-        const [a] = await api.inserir('adiantamentos', { ...quemDados, conta_prevista_id: d.origem || null,
+        const [a] = await api.inserir('adiantamentos', { ...quemDados, conta_prevista_id: d.origem || null, conta_id: d.plano || null,
           valor: v, motivo: d.motivo, data_saida: d.data_saida || null, data_retorno: d.data_retorno || null, centro_custo_id: d.cc || null, status: 'aguardando_aprovacao' });
         aviso(`Adiantamento ${a.numero} enviado para aprovação.`); location.hash = '#/adiantamentos/ver/' + a.id;
       } catch (err) { falha(err); }
@@ -281,6 +283,7 @@ rota('/adiantamentos/ver/:id', async (tela, id) => {
       <label class="campo">Forma<select name="forma">${FORMAS_DIN.map(x => `<option ${x === a.forma_entrega ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` : ''}
       <label class="campo">Prestar contas até<input type="date" name="prazo" value="${a.prazo_prestacao || ''}"></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo || c.id === a.centro_custo_id), null, c => c.nome, a.centro_custo_id, null)}</select></label>
+      <label class="campo largo">Plano de contas (despesa prevista)<select name="plano" required>${await opcoesContas(a.conta_id || null, ['custo', 'despesa'])}</select></label>
       <label class="campo largo">Motivo do adiantamento<input name="motivo" value="${esc(a.motivo || '')}"></label>
       <label class="campo largo">Por que está alterando? *<textarea name="just" rows="2" required placeholder="Fica registrado no histórico do adiantamento"></textarea></label>
       ${entregue ? '<p class="muted largo" style="margin:0">A saída do dinheiro no extrato da conta é ajustada junto.</p>' : ''}</div>
@@ -289,6 +292,7 @@ rota('/adiantamentos/ver/:id', async (tela, id) => {
     if (!r) return;
     try { const res = await api.rpc('editar_adiantamento', { p_id: id, p_valor: num(r.valor), p_motivo: r.motivo, p_data_entrega: entregue ? r.data : null, p_conta: entregue ? r.conta : null,
             p_forma: entregue ? r.forma : null, p_prazo: r.prazo || null, p_cc: r.cc || null, p_justificativa: r.just });
+          if (r.plano && r.plano !== a.conta_id) await api.rpc('adiantamento_plano', { p_id: id, p_conta: r.plano });
           aviso('Adiantamento alterado: ' + res.alterado + '.'); navegar(); } catch (err) { falha(err); }
   });
   $('#cancelar-entregue')?.addEventListener('click', async () => {
@@ -400,6 +404,7 @@ async function modalAdtRetroativo({ quem = '' } = {}) {
       <label class="campo">Forma<select name="forma" required>${FORMAS_DIN.map(x => `<option>${x}</option>`).join('')}</select></label>
       <label class="campo">Prestar contas até<input type="date" name="prazo"></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, 'Selecione…')}</select></label>
+      <label class="campo largo">Plano de contas (despesa prevista)<select name="plano" required>${await opcoesContas(null, ['custo', 'despesa'])}</select></label>
       <label class="campo largo"><span><input type="checkbox" name="lancar" checked> Lançar a saída do dinheiro no extrato da conta escolhida</span>
         <span class="muted">Desmarque só se essa saída já estiver registrada no extrato (por exemplo, importada do banco ou lançada em Contas a pagar), para não contar duas vezes.</span></label>
       <label class="campo largo">Observação<input name="obs"></label>
@@ -414,6 +419,7 @@ async function modalAdtRetroativo({ quem = '' } = {}) {
     p_colaborador: pes.colaborador_id, p_pessoa: pes.colaborador_id ? null : pes.pessoa_sem_login_id,
     p_valor: num(r.valor), p_motivo: r.motivo, p_data_entrega: r.data, p_conta: r.conta, p_forma: r.forma,
     p_lancar_saida: !!r.lancar, p_prazo: r.prazo || null, p_cc: r.cc || null, p_obs: r.obs || null });
+  if (r.plano) await api.rpc('adiantamento_plano', { p_id: id, p_conta: r.plano });
   if (r.arquivos?.length) await anexar('adiantamento', id, r.arquivos);
   return id;
 }

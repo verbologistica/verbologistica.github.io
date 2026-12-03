@@ -133,7 +133,8 @@ async function movimentoAvulso(i, tipo, eqs) {
       <label class="campo">Fornecedor<select name="fornecedor_id"><option value="">—</option>${fs.filter(f => f.ativo).map(f => `<option value="${f.id}">${esc(rotForn(f))}</option>`).join('')}</select></label>` : ''}
     ${tipo === 'saida' ? `<label class="campo">Entregue a<select name="colaborador_id"><option value="">—</option>${cs.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label>
       <label class="campo">Aplicado no equipamento<select name="equipamento_id"><option value="">—</option>${eqs.map(e => `<option value="${e.id}">${esc(e.codigo_frota || e.tipo)}</option>`).join('')}</select></label>
-      <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, '—')}</select></label>` : ''}
+      <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, '—')}</select></label>
+      <label class="campo largo">Plano de contas (consumo)<select name="conta_id">${await opcoesContas(i.conta_id || null, ['custo', 'despesa', 'investimento'])}</select></label>` : ''}
     <label class="campo">Documento (NF, OS…)<input name="documento"></label><label class="campo largo">Observação${tipo === 'ajuste' ? ' / motivo *' : ''}<input name="observacao" ${tipo === 'ajuste' ? 'required' : ''}></label></div>
     ${i.categoria === 'EPI' && tipo === 'saida' ? '<p class="alerta-obs">Para entregar EPI a um colaborador use <a href="#/almox/epi">Entrega de EPI</a>: a entrega fica registrada na ficha NR-6.</p>' : ''}
     <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Registrar</button></div></form>`,
@@ -141,7 +142,7 @@ async function movimentoAvulso(i, tipo, eqs) {
   if (!r) return;
   try {
     await api.inserir('almox_movimentos', { item_id: i.id, tipo: tipo === 'ajuste' ? r.t : tipo, quantidade: num(r.quantidade), data: r.data, custo_unitario: tipo === 'entrada' ? num(r.custo) : null,
-      fornecedor_id: r.fornecedor_id || null, colaborador_id: r.colaborador_id || null, equipamento_id: r.equipamento_id || null, centro_custo_id: r.centro_custo_id || null,
+      fornecedor_id: r.fornecedor_id || null, colaborador_id: r.colaborador_id || null, equipamento_id: r.equipamento_id || null, centro_custo_id: r.centro_custo_id || null, conta_id: r.conta_id || null,
       documento: r.documento || null, observacao: r.observacao || null });
     delete estado.cache.almox_itens; aviso('Movimento registrado.'); navegar();
   } catch (err) { falha(err); }
@@ -217,7 +218,8 @@ rota('/almox/requisicoes/nova', async tela => {
     <form id="f-rma" class="cartao"><div class="form">
       <label class="campo">Para quem<select name="colaborador_id"><option value="">Para mim / setor</option>${cs.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label>
       <label class="campo">Aplicação (equipamento)<select name="equipamento_id"><option value="">—</option>${eqs.map(e => `<option value="${e.id}">${esc(e.codigo_frota || e.tipo)}</option>`).join('')}</select></label>
-      <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, estado.usuario.centro_custo_id, '—')}</select></label>
+      <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, '—')}</select></label>
+      <label class="campo">Plano de contas<select name="conta_id">${await opcoesContas(null, ['custo', 'despesa', 'investimento'])}</select></label>
       <label class="campo largo">Finalidade<input name="finalidade" placeholder="Ex.: troca de filtro do TT-01"></label></div>
       <div class="tabela-wrap itens-req" style="margin-top:10px"><table><thead><tr><th>Item</th><th>Qtd</th><th></th></tr></thead><tbody id="linhas">${linha()}</tbody>
       <tfoot><tr><td colspan="3"><button type="button" class="btn peq" id="mais">+ Item</button></td></tr></tfoot></table></div>
@@ -229,7 +231,7 @@ rota('/almox/requisicoes/nova', async tela => {
     const linhas = $$('tr', tb).map(tr => ({ item: tr.querySelector('[name=item]').value, qtd: num(tr.querySelector('[name=qtd]').value) })).filter(l => l.item && l.qtd > 0);
     if (!linhas.length) return aviso('Inclua pelo menos um item.', true);
     await ocupado(e.submitter, async () => { try {
-      const [r] = await api.inserir('almox_requisicoes', { colaborador_id: d.colaborador_id || null, equipamento_id: d.equipamento_id || null, centro_custo_id: d.centro_custo_id || null, finalidade: d.finalidade || null, solicitante_id: estado.usuario.id });
+      const [r] = await api.inserir('almox_requisicoes', { colaborador_id: d.colaborador_id || null, equipamento_id: d.equipamento_id || null, centro_custo_id: d.centro_custo_id || null, conta_id: d.conta_id || null, finalidade: d.finalidade || null, solicitante_id: estado.usuario.id });
       await api.inserir('almox_requisicao_itens', linhas.map(l => ({ requisicao_id: r.id, item_id: l.item, quantidade: l.qtd })));
       aviso(`Requisição ${r.numero} enviada.`); location.hash = '#/almox/requisicoes';
     } catch (err) { falha(err); } }); };
