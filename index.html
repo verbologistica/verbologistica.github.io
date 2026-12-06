@@ -195,6 +195,9 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
         <label class="f"><span>Valor unitário (R$/L)</span><input class="in num auto" id="inUnit" readonly tabindex="-1" placeholder="automático"></label>
       </div>
       <div class="calc" id="calc" hidden><span></span><b></b></div>
+      <div class="f" id="fArla" hidden style="margin-top:6px"><label style="display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer"><input type="checkbox" id="ckArla" style="width:22px;height:22px;flex:none"> Também abasteci ARLA 32 (mesmo cupom)</label>
+        <div id="boxArla" hidden style="margin-top:8px"><div class="row2"><label class="f"><span>Valor do ARLA R$ <em>*</em></span><input class="in num" id="inArlaV" inputmode="decimal" placeholder="0,00"></label><label class="f"><span>Litros de ARLA <em>*</em></span><input class="in num" id="inArlaL" inputmode="decimal" placeholder="0,000"></label></div>
+        <p class="payhint" style="margin:4px 0 0">Nos campos de cima, lance <b>só o diesel</b>. O ARLA vira um lançamento separado, com a mesma foto.</p></div></div>
     </section>
 
     <section class="card">
@@ -340,6 +343,8 @@ function calc(){
 }
 ["#inLitros","#inValor"].forEach(s=>$(s).addEventListener("input",calc));
 $("#chips").addEventListener("change",calc);
+function arlaSinc(){const c=document.querySelector("input[name=comb]:checked")?.value||"";const d=/^Diesel/.test(c);$("#fArla").hidden=!d;if(!d)$("#ckArla").checked=false;$("#boxArla").hidden=!$("#ckArla").checked;}
+$("#chips").addEventListener("change",arlaSinc);$("#ckArla").addEventListener("change",arlaSinc);setTimeout(arlaSinc,600);
 function lubSinc(){const c=document.querySelector("input[name=comb]:checked")?.value;$("#fLub").hidden=c!=="Lubrificantes"}
 $("#chips").addEventListener("change",lubSinc);lubSinc();
 
@@ -402,6 +407,12 @@ $("#frm").addEventListener("submit",async e=>{
   if(!(km>0&&km<5000000))mark($("#inKm"),"Informe o hodômetro (km do painel do veículo).");
   else if(placa&&placa!==NOVO){const ult=(CAD.veiculos.find(x=>placaN(x.placa)===placaN(placa))||{}).ultimoKm;
     if(ult&&km<ult&&KM_OK!==placa+"|"+km){KM_OK=placa+"|"+km;mark($("#inKm"),`O último km desta placa foi ${ult.toLocaleString("pt-BR")}. Confira o hodômetro — se estiver certo, toque em Salvar de novo.`)}}
+  let arla=null;
+  if(!$("#fArla").hidden&&$("#ckArla").checked){const al=parseNum($("#inArlaL").value),av=parseNum($("#inArlaV").value);
+    if(!(al>0&&al<1000))mark($("#inArlaL"),"Informe os litros de ARLA.");
+    if(!(av>0&&av<20000))mark($("#inArlaV"),"Informe o valor do ARLA.");
+    else if(al>0&&(av/al<1.5||av/al>8))mark($("#inArlaV"),"Preço do ARLA por litro fora do comum. Confira litros e valor.");
+    arla={litros:Math.round(al*1000)/1000,valor:Math.round(av*100)/100};}
   if(!FOTO){document.querySelectorAll(".pbtn").forEach(b=>b.classList.add("bad"));errs.push("Anexe a foto do comprovante.");first=first||$("#pCam")}
   const er=$("#err");
   if(errs.length){er.hidden=false;er.textContent=errs[0]+(errs.length>1?` (+${errs.length-1})`:"");first?.scrollIntoView({behavior:"smooth",block:"center"});return}
@@ -410,15 +421,16 @@ $("#frm").addEventListener("submit",async e=>{
   const btn=$("#btnSave");btn.disabled=true;btn.textContent="Salvando…";
   try{
     await filaAdd({rec,foto:{b64:FOTO.split(",")[1],mime:"image/jpeg"},tentativas:0});
+    if(arla){const ra={...rec,id:rec.id+"-arla",combustivel:"ARLA 32",litros:arla.litros,valor:arla.valor,km:"",obs:"ARLA do mesmo cupom do diesel"+(rec.obs?" · "+rec.obs:"")};delete ra.lubrificante;await filaAdd({rec:ra,foto:{b64:FOTO.split(",")[1],mime:"image/jpeg"},tentativas:0});}
   }catch(x){btn.disabled=false;btn.textContent="Salvar abastecimento";er.hidden=false;er.textContent="Não foi possível salvar no aparelho. Libere espaço e tente de novo.";return}
   addLocal("m",mot);addLocal("v",{placa,modelo});addLocal("p",posto);{const v=CAD.veiculos.find(x=>placaN(x.placa)===placaN(placa));if(v&&km>(v.ultimoKm||0)){v.ultimoKm=km;ls("verbo.cad",CAD)}}KM_OK="";
   ls("verbo.motorista",mot);ls("verbo.placa",placa);ls("verbo.comb",comb);
   document.querySelectorAll("input[name=pag]").forEach(r=>r.checked=false);$("#payhint").hidden=true;
-  const h=ls("verbo.hist")||[];h.unshift({...rec,st:"pend"});ls("verbo.hist",h.slice(0,40));
+  const h=ls("verbo.hist")||[];if(arla)h.unshift({...rec,id:rec.id+"-arla",combustivel:"ARLA 32",litros:arla.litros,valor:arla.valor,st:"pend"});h.unshift({...rec,st:"pend"});ls("verbo.hist",h.slice(0,40));
   // limpa para o próximo
-  ["#inLitros","#inValor","#inKm","#inObs","#inMot","#inPlaca","#inModelo","#inPosto","#inLub"].forEach(s=>$(s).value="");
+  ["#inArlaL","#inArlaV","#inLitros","#inValor","#inKm","#inObs","#inMot","#inPlaca","#inModelo","#inPosto","#inLub"].forEach(s=>$(s).value="");
   ["#newMot","#newPlaca","#newPosto"].forEach(s=>$(s).hidden=true);
-  $("#selPosto").value="";$("#selPlaca").value="";$("#selMot").value="";FOTO=null;$("#prev").hidden=true;$("#pBtns").hidden=false;$("#inData").value=hoje();
+  $("#selPosto").value="";$("#selPlaca").value="";$("#selMot").value="";$("#ckArla").checked=false;$("#boxArla").hidden=true;FOTO=null;$("#prev").hidden=true;$("#pBtns").hidden=false;$("#inData").value=hoje();
   renderSelects();renderWho();calc();renderHist();
   btn.disabled=false;btn.textContent="Salvar abastecimento";
   const enviado=await sync();
