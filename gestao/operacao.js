@@ -24,6 +24,32 @@ function lerXmlCte(texto) {
     peso_t: qp ? (qp.un === '01' && qp.v >= 1000 ? qp.v / 1000 : qp.v) : null,   // código de kg com valor de toneladas (ex.: 46) = já está em toneladas
     tomador_doc: tomaEl ? soDigitos(g('CNPJ', tomaEl) || g('CPF', tomaEl)) : '', tomador: tomaEl ? g('xNome', tomaEl) : '' };
 }
+// XML do MDF-e: número, chave, emissão, placas (tração e reboques), condutores e CT-es vinculados
+function lerXmlMdfe(texto) {
+  const x = new DOMParser().parseFromString(texto, 'text/xml'); if (x.getElementsByTagName('parsererror').length) throw new Error('O arquivo não é um XML válido.');
+  const g = (n, raiz = x) => raiz.getElementsByTagName(n)[0]?.textContent?.trim() || '';
+  const inf = x.getElementsByTagName('infMDFe')[0]; if (!inf) throw new Error('Este XML não é de um MDF-e.');
+  const tr = x.getElementsByTagName('veicTracao')[0], pl = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return { chave: soDigitos(inf.getAttribute('Id') || g('chMDFe')), numero: g('nMDF'), serie: g('serie'), emissao: g('dhEmi'), uf_ini: g('UFIni'), uf_fim: g('UFFim'),
+    placa: tr ? pl(g('placa', tr)) : '', reboques: [...x.getElementsByTagName('veicReboque')].map(r => pl(g('placa', r))).filter(Boolean),
+    condutores: [...x.getElementsByTagName('condutor')].map(c => ({ nome: g('xNome', c), cpf: soDigitos(g('CPF', c)) })),
+    ctes: [...x.getElementsByTagName('chCTe')].map(c => soDigitos(c.textContent)), peso: Number(g('qCarga')) || null, valor_carga: Number(g('vCarga')) || null };
+}
+// confere o MDF-e com o que está na viagem: placa do cavalo, carretas engatadas, motorista (CPF) e CT-e
+async function conferirMdfe(m, form) {
+  const av = [], eq = form.equipamento_id?.value, mot = form.motorista_id?.value, ch = soDigitos(form.cte_chave?.value || ''), pl = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (eq) {
+    const vs = await api.listar('veiculos', `equipamento_id=eq.${eq}&select=placa`).catch(() => []), pc = vs.map(v => pl(v.placa));
+    if (m.placa && pc.length && !pc.includes(m.placa)) av.push(`A placa do cavalo no MDF-e (${m.placa}) não é a do equipamento escolhido (${pc.join(', ')}).`);
+    const eng = await api.listar('v_engates', `cavalo_id=eq.${eq}&ativo=eq.true&select=carreta_id`).catch(() => []), ids = eng.map(x => x.carreta_id).filter(Boolean);
+    if (ids.length && m.reboques.length) { const rs = await api.listar('veiculos', `equipamento_id=in.(${ids.join(',')})&select=placa`).catch(() => []), pr = rs.map(v => pl(v.placa));
+      const fora = m.reboques.filter(p => !pr.includes(p)); if (pr.length && fora.length) av.push(`Reboque(s) do MDF-e fora do conjunto engatado no cavalo: ${fora.join(', ')} (engatados: ${pr.join(', ')}).`); }
+  } else av.push('Escolha o equipamento para o sistema conferir as placas.');
+  if (mot && m.condutores.some(c => c.cpf)) { const c = await api.um('colaboradores', `id=eq.${mot}&select=cpf,nome`).catch(() => null);
+    if (c?.cpf && !m.condutores.some(x => x.cpf === soDigitos(c.cpf))) av.push(`O condutor do MDF-e (${m.condutores.map(x => x.nome).join(', ')}) não é o motorista escolhido (${c.nome}).`); }
+  if (ch && m.ctes.length && !m.ctes.includes(ch)) av.push('O CT-e desta viagem não está entre os CT-es do MDF-e.');
+  return av;
+}
 const EV_JOR = { inicio_jornada: ['Início da jornada', '🟢'], direcao: ['Direção', '🚚'], descanso: ['Descanso', '☕'], refeicao: ['Refeição', '🍽️'], espera: ['Espera (carga/descarga)', '⏳'], trabalho: ['Outro trabalho', '🔧'], fim_jornada: ['Fim da jornada', '🔴'] };
 const TIPO_OCO = { atraso: 'Atraso', avaria_carga: 'Avaria de carga', falta_carga: 'Falta de carga', quebra_veiculo: 'Quebra do veículo', sinistro: 'Sinistro / colisão', roubo: 'Roubo / furto', reclamacao_cliente: 'Reclamação do cliente', multa: 'Multa de trânsito' };
 const ST_OCO = { aberta: ['Aberta', 'amarelo'], em_tratativa: ['Em tratativa', 'azul'], encerrada: ['Encerrada', 'verde'] };
@@ -167,10 +193,14 @@ async function formViagem(tela, v = null) {
       <label class="campo">Nº da nota fiscal<input name="nf_numero" value="${esc(v?.nf_numero || '')}" placeholder="Mais de uma: separe com vírgula"></label>
       <label class="campo">Nº do CT-e<input name="cte_numero" inputmode="numeric" value="${esc(v?.cte_numero || '')}"></label>
       <label class="campo largo">Chave de acesso do CT-e (44 dígitos) *<input name="cte_chave" inputmode="numeric" maxlength="60" value="${esc(v?.cte_chave || '')}" placeholder="Importe o XML ou cole os 44 números"></label>
+      <label class="campo largo" style="background:#F6EFDC;padding:10px;border-radius:8px">Importar XML do MDF-e <span class="muted" style="font-weight:400">· preenche nº e chave do MDF-e, confere placas, motorista e CT-e com a viagem e anexa o XML</span>
+        <input type="file" id="mdfe-xml" accept=".xml,text/xml"><input type="hidden" name="mdfe_xml_json"><small id="mdfe-xml-ok" class="muted"></small></label>
       <label class="campo">Nº do MDF-e<input name="mdfe_numero" inputmode="numeric" value="${esc(v?.mdfe_numero || '')}"></label>
+      <label class="campo largo">Chave de acesso do MDF-e (44 dígitos)<input name="mdfe_chave" inputmode="numeric" maxlength="60" value="${esc(v?.mdfe_chave || '')}" placeholder="Importe o XML ou cole os 44 números"></label>
       <label class="campo">Outros documentos<input name="documentos" value="${esc(v?.documentos || '')}" placeholder="Ex.: ordem de carregamento"></label>
       <label class="campo">Anexar nota fiscal (PDF, XML ou foto)<input type="file" name="arq_nf" multiple accept=".pdf,.xml,image/*"></label>
       <label class="campo">Anexar CT-e (PDF, XML ou foto)<input type="file" name="arq_cte" multiple accept=".pdf,.xml,image/*"></label>
+      <label class="campo">Anexar MDF-e (PDF, XML ou foto)<input type="file" name="arq_mdfe" multiple accept=".pdf,.xml,image/*"></label>
       <div class="largo"><h3 style="margin:8px 0 4px">Realização <span class="muted" style="font-weight:400;font-size:13px">· preencha para viagens que já aconteceram ou para corrigir a data/hora</span></h3></div>
       <label class="campo">Saída realizada (data e hora)<input type="datetime-local" name="saida_em" value="${dtLocal(v?.saida_em)}" max="${dtLocal(new Date().toISOString())}"></label><label class="campo">Km de saída<input name="km_saida" inputmode="numeric" value="${v?.km_saida ?? ''}"></label>
       <label class="campo">Chegada realizada (data e hora)<input type="datetime-local" name="chegada_em" value="${dtLocal(v?.chegada_em)}" max="${dtLocal(new Date().toISOString())}"></label><label class="campo">Km de chegada<input name="km_chegada" inputmode="numeric" value="${v?.km_chegada ?? ''}"></label>
@@ -188,8 +218,18 @@ async function formViagem(tela, v = null) {
       form.cte_xml_json.value = JSON.stringify(c);
       $('#cte-xml-ok').textContent = `CT-e ${c.numero} · ${brl(c.valor || 0)} · NF ${c.nfs.join(', ') || '—'}${c.tomador ? ' · tomador ' + c.tomador : ''} — confira e salve.`;
     } catch (err) { xmlArq = null; ev.target.value = ''; aviso(err.message, true); } });
+  let xmlMdfe = null;
+  $('#mdfe-xml').addEventListener('change', async ev => { const f = ev.target.files[0]; if (!f) return; const form = $('#f-via');
+    try { const m = lerXmlMdfe(await f.text()); xmlMdfe = f;
+      if (m.numero) form.mdfe_numero.value = m.numero; if (m.chave) form.mdfe_chave.value = m.chave; form.mdfe_xml_json.value = JSON.stringify(m);
+      const avs = await conferirMdfe(m, form);
+      $('#mdfe-xml-ok').innerHTML = `MDF-e ${esc(m.numero || '')} · cavalo ${esc(m.placa || '—')}${m.reboques.length ? ' · reboques ' + esc(m.reboques.join(', ')) : ''}${m.condutores.length ? ' · ' + esc(m.condutores.map(c => c.nome).join(', ')) : ''}`
+        + (avs.length ? `<div style="color:#B42318;margin-top:4px">⚠️ ${avs.map(esc).join('<br>⚠️ ')}</div>` : ' · <span style="color:#1F7A4D">placas, motorista e CT-e conferem</span>');
+    } catch (err) { xmlMdfe = null; ev.target.value = ''; aviso(err.message, true); } });
   $('#f-via').onsubmit = async e => { e.preventDefault(); const d = formDados(e.target);
     const chave = soDigitos(d.cte_chave || ''); if (chave && chave.length !== 44) return aviso(`A chave de acesso do CT-e tem 44 números (foram digitados ${chave.length}).`, true);
+    const chMdfe = soDigitos(d.mdfe_chave || ''); if (chMdfe && chMdfe.length !== 44) return aviso(`A chave de acesso do MDF-e tem 44 números (foram digitados ${chMdfe.length}).`, true);
+    const mx = d.mdfe_xml_json ? JSON.parse(d.mdfe_xml_json) : null;
     if (!chave && (d.saida_em || d.chegada_em)) return aviso('Informe a chave do CT-e (ou importe o XML): ela é obrigatória para a viagem sair ou ser lançada como realizada.', true);
     const saidaEm = d.saida_em ? new Date(d.saida_em) : null, chegadaEm = d.chegada_em ? new Date(d.chegada_em) : null, agora = Date.now() + 6e5;
     if (chegadaEm && !saidaEm) return aviso('Para lançar a chegada, informe também a saída realizada.', true);
@@ -207,10 +247,11 @@ async function formViagem(tela, v = null) {
       equipamento_id: d.equipamento_id || null, motorista_id: d.motorista_id || null, carga: d.carga || null, peso_t: num(d.peso_t), valor_frete: num(d.valor_frete), documentos: d.documentos || null, centro_custo_id: d.centro_custo_id || null, conta_id: d.conta_id || null, observacao: d.observacao || null,
       motorista_entrega_id: d.motorista_entrega_id || (chegadaEm ? d.motorista_id || null : null),
       ...(cx ? { cte_xml: cx, cte_emissao: cx.emissao || null } : {}),
-      nf_numero: (d.nf_numero || '').trim() || null, cte_numero: (d.cte_numero || '').trim() || null, cte_chave: chave || null, mdfe_numero: (d.mdfe_numero || '').trim() || null,
+      nf_numero: (d.nf_numero || '').trim() || null, cte_numero: (d.cte_numero || '').trim() || null, cte_chave: chave || null, mdfe_numero: (d.mdfe_numero || '').trim() || null, mdfe_chave: chMdfe || null, ...(mx ? { mdfe_xml: mx, mdfe_emissao: mx.emissao || null } : {}),
       saida_em: saidaEm ? saidaEm.toISOString() : null, chegada_em: chegadaEm ? chegadaEm.toISOString() : null, km_saida: kmS, km_chegada: kmC, status: stNovo };
     await ocupado(e.submitter, async () => { try { let id = v?.id; if (v) await api.alterar('viagens', `id=eq.${id}`, dados); else [{ id }] = await api.inserir('viagens', dados);
       if (arqNf.length) await anexar('viagem', id, arqNf, 'Nota fiscal'); if (arqCte.length) await anexar('viagem', id, arqCte, 'CT-e');
+      { const am = [...(e.target.arq_mdfe?.files || []), ...(xmlMdfe ? [xmlMdfe] : [])]; if (am.length) await anexar('viagem', id, am, 'MDF-e'); }
       aviso('Viagem salva.'); location.hash = '#/operacao/viagens/ver/' + id; } catch (err) { falha(err); } }); };
 }
 rota('/operacao/viagens/nova', tela => formViagem(tela));
@@ -251,7 +292,7 @@ rota('/operacao/viagens/ver/:id', async (tela, id) => {
       campo('Peso bruto / tara', v.peso_bruto_t != null ? `${n2(v.peso_bruto_t)} t / ${n2(v.tara_t || 0)} t` : ''), campo('Volume', v.volume_m3 != null ? n2(v.volume_m3, 3) + ' m³' : ''),
       campo('Projeto / talhão', esc([v.projeto, v.talhao].filter(Boolean).join(' · '))), campo('Ordem de busca', esc(v.ordem_busca || ''))].join(''))}
     ${bloco('Documentos e valores', [campo('Nota fiscal', esc(v.nf_numero || '')), campo('CT-e', esc(v.cte_numero || ''), [v.cte_xml?.serie && 'série ' + v.cte_xml.serie, v.cte_emissao && 'emitido em ' + dataHoraBR(v.cte_emissao)].filter(Boolean).join(' · ')),
-      campo('MDF-e', esc(v.mdfe_numero || '')), campo('Valor do CT-e (frete com ICMS)', v.valor_frete ? brl(v.valor_frete) : ''),
+      campo('MDF-e', esc(v.mdfe_numero || ''), v.mdfe_emissao ? 'emitido em ' + dataHoraBR(v.mdfe_emissao) : ''), campo('Valor do CT-e (frete com ICMS)', v.valor_frete ? brl(v.valor_frete) : ''),
       campo('ICMS embutido', v.icms_valor != null ? brl(v.icms_valor) : v.valor_frete ? '<span class="tag amarelo">sem XML</span>' : '', v.icms_valor != null ? [v.icms_aliquota && n2(v.icms_aliquota) + '%', v.icms_base && 'base ' + brl(v.icms_base)].filter(Boolean).join(' · ') : 'importe o XML do CT-e para ver o ICMS'),
       campo('Frete sem ICMS', v.valor_frete && v.icms_valor != null ? brl(v.valor_frete - v.icms_valor) : ''),
       campo('Pedágio (ida e volta)', pedTot ? `<a href="javascript:void 0" id="via-ped">${brl(pedTot)}</a>` : '', pedTot ? 'reembolso do cliente, à parte do frete' : ''),
@@ -262,8 +303,8 @@ rota('/operacao/viagens/ver/:id', async (tela, id) => {
     <div class="cartao"><div id="anx-via"></div></div>
     <div class="cartao"><h2>Ocorrências</h2>${ocs.length ? `<ul class="lista-simples">${ocs.map(o => `<li class="clicavel" onclick="location.hash='#/operacao/ocorrencias/ver/${o.id}'"><span><b>${esc(o.numero)}</b> ${esc(TIPO_OCO[o.tipo] || o.tipo)} · ${dataHoraBR(o.data_hora)}<div class="muted">${esc(o.descricao)}</div></span>${tagSt(ST_OCO, o.status)}</li>`).join('')}</ul>` : '<div class="vazio">Nenhuma ocorrência.</div>'}</div>
     <div class="cartao"><h2>Jornada registrada na viagem</h2>${evs.length ? `<ul class="lista-simples">${evs.map(e => `<li><span>${EV_JOR[e.tipo][1]} ${EV_JOR[e.tipo][0]}${e.local ? ' · ' + esc(e.local) : ''}</span><span class="muted">${dataHoraBR(e.data_hora)}</span></li>`).join('')}</ul>` : '<div class="vazio">O motorista ainda não registrou eventos vinculados a esta viagem.</div>'}</div>`;
-  $('#anx-via').innerHTML = `<div class="muted">Anexos (nota fiscal, CT-e e outros)</div>` + await htmlAnexos('viagem', id)
-    + (ed ? `<div class="acoes" style="justify-content:flex-start;margin-top:8px"><label class="btn peq">Anexar nota fiscal<input type="file" data-anxvia="Nota fiscal" multiple accept=".pdf,.xml,image/*" hidden></label><label class="btn peq">Anexar CT-e<input type="file" data-anxvia="CT-e" multiple accept=".pdf,.xml,image/*" hidden></label></div>` : '');
+  $('#anx-via').innerHTML = `<div class="muted">Anexos (nota fiscal, CT-e, MDF-e e outros)</div>` + await htmlAnexos('viagem', id)
+    + (ed ? `<div class="acoes" style="justify-content:flex-start;margin-top:8px"><label class="btn peq">Anexar nota fiscal<input type="file" data-anxvia="Nota fiscal" multiple accept=".pdf,.xml,image/*" hidden></label><label class="btn peq">Anexar CT-e<input type="file" data-anxvia="CT-e" multiple accept=".pdf,.xml,image/*" hidden></label><label class="btn peq">Anexar MDF-e<input type="file" data-anxvia="MDF-e" multiple accept=".pdf,.xml,image/*" hidden></label></div>` : '');
   $('#via-ped')?.addEventListener('click', e => { e.preventDefault(); pedModal(id); });
   $$('[data-anxvia]', tela).forEach(i => i.addEventListener('change', async () => { if (!i.files.length) return;
     try { aviso('Enviando…'); await anexar('viagem', id, [...i.files], i.dataset.anxvia); aviso(i.dataset.anxvia + ' anexado(a).'); navegar(); } catch (err) { falha(err); } }));

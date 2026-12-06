@@ -425,18 +425,24 @@ rota('/operacao/abastecimentos/novo', async tela => {
       ${htmlLub()}
       <label class="campo">Litros *<input name="litros" required inputmode="decimal"></label>
       <label class="campo">Valor (R$) *<input name="valor" required inputmode="decimal"></label>
+      <label class="check largo" id="ab-arla-ck"><input type="checkbox" name="com_arla"> Também abasteceu ARLA 32 no mesmo cupom (lance acima só o diesel)</label>
+      <div class="largo form" id="ab-arla" hidden style="padding:0"><label class="campo">Litros de ARLA *<input name="arla_litros" inputmode="decimal"></label><label class="campo">Valor do ARLA (R$) *<input name="arla_valor" inputmode="decimal"></label></div>
       <label class="campo">Hodômetro (km)<input name="km" inputmode="numeric"></label>
       <label class="campo">Quem pagou *<select name="pagamento" required><option value="">—</option><option>Empresa</option><option value="Reembolso">Motorista (reembolso)</option></select></label>
       <label class="campo largo">Foto do cupom<input type="file" name="arquivos" accept="image/*,application/pdf"></label>
       <label class="campo largo">Observação<textarea name="obs" rows="2"></textarea></label></div>
       <div class="acoes"><button class="btn prim">Salvar</button><a class="btn" href="#/operacao/abastecimentos">Cancelar</a></div></form>`;
   ligarLub($('#f-ab'));
+  { const f = $('#f-ab'), sinc = () => { const d = /^Diesel/.test(f.combustivel.value); $('#ab-arla-ck').hidden = !d; if (!d) f.com_arla.checked = false; $('#ab-arla').hidden = !f.com_arla.checked; };
+    f.combustivel.addEventListener('change', sinc); f.com_arla.addEventListener('change', sinc); sinc(); }
   $('#f-ab').onsubmit = async e => { e.preventDefault(); const d = formDados(e.target);
     if (ehLub(d.combustivel) && (d.lubrificante || '').trim().length < 3) return aviso('Descreva o tipo de lubrificante.', true);
     const placa = d.placa.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(placa)) return aviso('Placa inválida (ABC1D23 ou ABC1234).', true);
     const litros = num(d.litros), valor = num(d.valor);
     if (!(litros > 0) || !(valor > 0)) return aviso('Informe litros e valor.', true);
+    const arla = d.com_arla && /^Diesel/.test(d.combustivel) ? { litros: num(d.arla_litros), valor: num(d.arla_valor) } : null;
+    if (arla && (!(arla.litros > 0) || !(arla.valor > 0))) return aviso('Informe litros e valor do ARLA.', true);
     await ocupado(e.submitter, async () => { try {
       if (!/^\d\d:\d\d/.test(d.hora || '')) return aviso('Informe a hora do abastecimento.', true);
       const dh = new Date(d.data + 'T' + d.hora.slice(0, 5) + ':00-03:00');
@@ -448,6 +454,10 @@ rota('/operacao/abastecimentos/novo', async tela => {
         const ab = await api.um('abastecimentos', `id=eq.${x.id}&select=reembolso_id`);
         if (ab?.reembolso_id) await anexar('reembolso', ab.reembolso_id, d.arquivos);
       }
+      if (arla) { const [y] = await api.inserir('abastecimentos', { data_hora: dh.toISOString(), motorista_nome: d.motorista.trim(), placa, posto_nome: d.posto.trim(), combustivel: 'ARLA 32', litros: arla.litros, valor_total: arla.valor, km: null,
+          observacao: `ARLA do mesmo cupom do diesel ${x.numero || ''}` + (d.obs ? ' · ' + d.obs : ''), forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
+        if (d.arquivos?.length) { await anexar('abastecimento', y.id, d.arquivos); const ay = await api.um('abastecimentos', `id=eq.${y.id}&select=reembolso_id`); if (ay?.reembolso_id) await anexar('reembolso', ay.reembolso_id, d.arquivos); }
+        aviso(`Abastecimentos ${x.numero || ''} (diesel) e ${y.numero || ''} (ARLA) lançados.`); location.hash = '#/operacao/abastecimentos/ver/' + x.id; return; }
       aviso(`Abastecimento ${x.numero || ''} lançado.`); location.hash = '#/operacao/abastecimentos/ver/' + x.id;
     } catch (err) { falha(err); } }); };
 });
