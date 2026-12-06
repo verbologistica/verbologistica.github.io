@@ -416,7 +416,8 @@ rota('/operacao/abastecimentos/novo', async tela => {
   const cads = await api.rpc('app_abastecimento_cadastros').catch(() => ({ motoristas: [], veiculos: [], postos: [] }));
   tela.innerHTML = `<div class="topo"><div><h1>Lançar abastecimento</h1><p class="sub">Para quando o motorista não lançou no app (ex.: cupom entregue em papel)</p></div></div>
     <form class="cartao" id="f-ab"><div class="form">
-      <label class="campo">Data *<input type="date" name="data" required value="${hojeISO()}"></label>
+      <label class="campo">Data *<input type="date" name="data" required value="${hojeISO()}" max="${hojeISO()}"></label>
+      <label class="campo">Hora *<input type="time" name="hora" required></label>
       <label class="campo largo">Motorista *<input name="motorista" required list="dl-mot" autocomplete="off"><datalist id="dl-mot">${cads.motoristas.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
       <label class="campo">Placa *<input name="placa" required list="dl-pl" autocomplete="off"><datalist id="dl-pl">${cads.veiculos.map(v => `<option value="${esc(v.placa)}">${esc(v.modelo || '')}</option>`).join('')}</datalist></label>
       <label class="campo">Posto *<input name="posto" required list="dl-po" autocomplete="off"><datalist id="dl-po">${cads.postos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
@@ -437,7 +438,10 @@ rota('/operacao/abastecimentos/novo', async tela => {
     const litros = num(d.litros), valor = num(d.valor);
     if (!(litros > 0) || !(valor > 0)) return aviso('Informe litros e valor.', true);
     await ocupado(e.submitter, async () => { try {
-      const [x] = await api.inserir('abastecimentos', { data_hora: new Date(d.data + 'T12:00:00').toISOString(), motorista_nome: d.motorista.trim(), placa, posto_nome: d.posto.trim(), combustivel: d.combustivel, lubrificante_tipo: ehLub(d.combustivel) ? d.lubrificante.trim() : null,
+      if (!/^\d\d:\d\d/.test(d.hora || '')) return aviso('Informe a hora do abastecimento.', true);
+      const dh = new Date(d.data + 'T' + d.hora.slice(0, 5) + ':00-03:00');
+      if (dh > new Date()) return aviso('A data e hora do abastecimento não podem estar no futuro.', true);
+      const [x] = await api.inserir('abastecimentos', { data_hora: dh.toISOString(), motorista_nome: d.motorista.trim(), placa, posto_nome: d.posto.trim(), combustivel: d.combustivel, lubrificante_tipo: ehLub(d.combustivel) ? d.lubrificante.trim() : null,
         litros, valor_total: valor, km: d.km ? Number(String(d.km).replace(/\D/g, '')) : null, observacao: d.obs || null, forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
       if (d.arquivos?.length) {
         await anexar('abastecimento', x.id, d.arquivos);
