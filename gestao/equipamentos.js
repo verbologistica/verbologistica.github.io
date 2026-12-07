@@ -90,7 +90,7 @@ rota('/cadastros/equipamentos', async tela => {
         return `<tr class="clicavel" onclick="location.hash='#/cadastros/equipamentos/ver/${e.id}'"><td data-r="Código" class="nowrap"><b>${esc(e.codigo_frota || '—')}</b></td>
         <td data-r="Tipo">${esc(nomeTipoEq(e))}${e.qtd_composicoes > 1 ? ` <span class="muted">(${e.qtd_composicoes} composições)</span>` : ''}${!e.tipo ? ' <span class="tag amarelo">Completar cadastro</span>' : ''}</td>
         <td data-r="Marca / modelo">${esc([e.marca, e.modelo].filter(Boolean).join(' ') || '—')}</td>
-        <td data-r="Placas" class="mono">${cs.map(c => esc(c.placa)).join('<br>')}</td>
+        <td data-r="Placas" class="mono">${cs.map(c => (c.codigo_frota ? '<b>' + esc(c.codigo_frota) + '</b> ' : '') + esc(c.placa)).join('<br>')}</td>
         <td data-r="Atrelado a">${comQuem(e)}</td>
         <td data-r="Situação">${tagAtivoEq(e)}</td>
         <td data-r="Documentos">${s.vencido ? `<span class="tag vermelho">${s.vencido} vencido(s)</span> ` : ''}${s.vence_30 ? `<span class="tag amarelo">${s.vence_30} vencendo</span>` : ''}${!s.vencido && !s.vence_30 ? '<span class="muted">ok</span>' : ''}</td></tr>`; }).join('')}
@@ -299,7 +299,7 @@ rota('/cadastros/equipamentos/ver/:id', async (tela, id) => {
       ${e.observacoes ? `<div class="largo"><div class="muted">Observações</div><div style="white-space:pre-line">${esc(e.observacoes)}</div></div>` : ''}
     </div></div>
     ${blocoEngate}
-    ${comps.map(c => `<div class="cartao"><div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">${esc(c.descricao_composicao || 'Composição ' + c.ordem)} · <span class="mono">${esc(c.placa)}</span></h2>
+    ${comps.map(c => `<div class="cartao"><div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">${c.codigo_frota ? esc(c.codigo_frota) + ' · ' : ''}${esc(c.descricao_composicao || 'Composição ' + c.ordem)} · <span class="mono">${esc(c.placa)}</span></h2>
         <div class="muted">${esc([c.codigo_frota && 'Frota ' + c.codigo_frota, c.renavam && 'Renavam ' + c.renavam, c.chassi && 'Chassi ' + c.chassi, c.uf_registro && 'Registro ' + c.uf_registro,
           c.categoria_licenciamento === 'caminhao' ? 'CRLV: calendário de caminhão' : 'CRLV: calendário geral', c.capacidade].filter(Boolean).join(' · '))}</div></div>
         <div class="acoes">${pode ? `<button class="btn peq" data-doc="${c.id}">+ Documento</button><button class="btn peq" data-trocar="${c.id}">Trocar placa</button>` : ''}
@@ -318,7 +318,7 @@ rota('/cadastros/equipamentos/ver/:id', async (tela, id) => {
   ligarEngatesDoEquipamento(tela, e);
   $('#f-data').onsubmit = async ev => { ev.preventDefault(); const q = formDados(ev.target).quando;
     try { const r = await api.rpc('composicao_na_data', { p_equipamento: id, p_data: new Date(q).toISOString() });
-      $('#na-data').innerHTML = `<div class="conferencia" style="margin-bottom:10px">Em ${dataHoraBR(new Date(q).toISOString())}: ${r.length ? r.map(x => `<b>${esc(x.descricao_composicao || 'Composição ' + x.ordem)}</b> <span class="mono">${esc(x.placa)}</span>`).join(' · ') : 'nenhuma placa registrada neste conjunto'}</div>`;
+      $('#na-data').innerHTML = `<div class="conferencia" style="margin-bottom:10px">Em ${dataHoraBR(new Date(q).toISOString())}: ${r.length ? r.map(x => `<b>${x.codigo_frota ? esc(x.codigo_frota) + ' · ' : ''}${esc(x.descricao_composicao || 'Composição ' + x.ordem)}</b> <span class="mono">${esc(x.placa)}</span>`).join(' · ') : 'nenhuma placa registrada neste conjunto'}</div>`;
     } catch (err) { falha(err); } };
   $$('[data-doc]', tela).forEach(b => b.addEventListener('click', () => novoDoc(b.dataset.doc)));
   $$('[data-obrig]', tela).forEach(b => b.addEventListener('click', () => { const [cid, tipo] = b.dataset.obrig.split('|'); modalDocumento(comps, id, cid, null, tipo); }));
@@ -364,7 +364,7 @@ async function modalDocumento(comps, equipamentoId, alvo, ed = null, tipoIni = n
     const r = await modal(`<form><h2>${ed ? 'Editar documento' : 'Anexar documento'}</h2><div class="form">
       ${comps.length ? '' : '<div class="largo alerta-obs">Este equipamento está sem placa cadastrada. Clique em Editar no equipamento e informe a placa para poder lançar o CRLV.</div>'}
       <label class="campo largo">De qual placa?<select name="alvo"><option value="" ${comps.length === 1 && !alvo ? '' : ''}>Conjunto (equipamento inteiro)</option>
-        ${comps.map(c => `<option value="${c.id}" ${c.id === (alvo || (comps.length === 1 ? comps[0].id : '')) ? 'selected' : ''}>${esc((c.descricao_composicao || 'Placa') + ' · ' + c.placa)}</option>`).join('')}</select></label>
+        ${comps.map(c => `<option value="${c.id}" ${c.id === (alvo || (comps.length === 1 ? comps[0].id : '')) ? 'selected' : ''}>${esc((c.codigo_frota ? c.codigo_frota + ' · ' : '') + (c.descricao_composicao || 'Placa') + ' · ' + c.placa)}</option>`).join('')}</select></label>
       <label class="campo">Tipo de documento<select name="tipo" data-sem-outro>${DOC_TIPOS.map(([t]) => `<option>${esc(t)}</option>`).join('')}</select></label>
       <label class="campo">Nome do arquivo *<input name="nome" required placeholder="Ex.: CRLV 2026 cavalo"></label>
       <label class="campo">Número (opcional)<input name="numero"></label>
@@ -452,14 +452,14 @@ async function modalTroca(placa, eq) {
   const porE = porId(eqs);
   const outras = placas.filter(v => v.id !== placa.id && (!eq || v.equipamento_id !== eq.id));
   const r = await modal(`<form><h2>${eq ? 'Trocar atrelamento' : 'Atrelar placa'} · <span class="mono">${esc(placa.placa)}</span></h2>
-    ${eq ? `<p class="muted">Hoje no conjunto <b>${esc(rotE(eq))}</b> como ${esc(placa.descricao_composicao || 'composição ' + placa.ordem)}.</p>` : '<p class="muted">Esta placa está sem conjunto.</p>'}
+    ${eq ? `<p class="muted">Hoje no conjunto <b>${esc(rotE(eq))}</b> como ${esc((placa.codigo_frota ? placa.codigo_frota + ' · ' : '') + (placa.descricao_composicao || 'composição ' + placa.ordem))}.</p>` : '<p class="muted">Esta placa está sem conjunto.</p>'}
     <div class="form"><div class="largo">
       ${eq ? `<label class="opcao"><input type="radio" name="acao" value="substituir" checked> <span><b>Substituir por outra placa</b> — outra placa entra nesta posição</span></label>` : ''}
       <label class="opcao"><input type="radio" name="acao" value="mover" ${eq ? '' : 'checked'}> <span><b>${eq ? 'Mover para outro equipamento' : 'Atrelar a um equipamento'}</b></span></label>
       ${eq ? '<label class="opcao"><input type="radio" name="acao" value="desatrelar"> <span><b>Desatrelar</b> — fica sem conjunto (pátio, manutenção, venda…)</span></label>' : ''}</div>
       <div class="largo form" id="b-subst" style="padding:0">
         <label class="campo largo">Placa que entra no lugar<select name="outra"><option value="">Selecione…</option>
-          ${outras.map(v => `<option value="${v.id}">${esc(v.placa)} · ${esc(v.descricao_composicao || '')} · ${v.equipamento_id ? 'hoje em ' + esc(rotE(porE[v.equipamento_id] || {})) : 'sem conjunto'}</option>`).join('')}</select></label>
+          ${outras.map(v => `<option value="${v.id}">${esc(v.placa)} · ${esc([v.codigo_frota, v.descricao_composicao].filter(Boolean).join(' · '))} · ${v.equipamento_id ? 'hoje em ' + esc(rotE(porE[v.equipamento_id] || {})) : 'sem conjunto'}</option>`).join('')}</select></label>
         <div class="largo" id="b-destino-saida"></div></div>
       <div class="largo form" id="b-mover" style="padding:0">
         <label class="campo largo">Equipamento de destino<select name="destino"><option value="">Selecione…</option>

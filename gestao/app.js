@@ -3,6 +3,8 @@
 
 // ===================== Utilidades =====================
 const $ = (s, el = document) => el.querySelector(s);
+// Rótulo de unidade da composição: sigla de frota (PRF/SRF/TRF…) + placa
+const rotUni = u => !u ? 'Conjunto' : u.codigo_frota ? `${u.codigo_frota} (${u.placa || 's/ placa'})` : `${u.descricao_composicao || (u.ordem ? 'Unidade ' + u.ordem : 'Unidade')} · ${u.placa || ''}`;
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });

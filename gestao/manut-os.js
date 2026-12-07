@@ -16,7 +16,7 @@ const moLocal = s => s ? isoLocal(s) : '';
 const moISO = v => v ? new Date(v).toISOString() : null;
 const moDur = (a, b) => { if (!a || !b) return '—'; const m = Math.round((new Date(b) - new Date(a)) / 6e4); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') + ' min' : ''); };
 const moLoc = f => [f.lado && (f.lado === 'esquerdo' ? 'Lado esquerdo' : 'Lado direito'), f.eixo && 'eixo ' + f.eixo, f.posicao, f.barrote && 'barrote ' + f.barrote].filter(Boolean).join(' · ');
-const moUni = u => u ? `${u.descricao_composicao || 'Unidade ' + u.ordem} · ${u.placa}` : 'Conjunto';
+const moUni = u => rotUni(u);
 const moColab = c => c ? `${c.nome}${c.matricula ? ' · mat. ' + c.matricula : ''}${c.cargo ? ' · ' + c.cargo : ''}` : '';
 const moColabs = () => api.listar('v_colaboradores_basico', 'select=id,nome,matricula,cargo&order=nome').catch(() => []);
 const moOptColab = (cs, sel = '') => `<option value="">Selecione…</option>${cs.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(moColab(c))}</option>`).join('')}`;
@@ -112,13 +112,13 @@ rota('/manut/os', async tela => {
 // ===================== Abertura / edição =====================
 async function moForm(tela, o = null) {
   if (!editaManut()) { tela.innerHTML = '<div class="cartao vazio">Somente a manutenção abre e edita OS.</div>'; return; }
-  const [eqs, fs] = await Promise.all([api.listar('equipamentos', 'select=id,codigo_frota,tipo,tipo_outro,marca,modelo,km_atual,comps:veiculos(id,placa,ordem,descricao_composicao,ativo)&ativo=eq.true&order=codigo_frota'),
+  const [eqs, fs] = await Promise.all([api.listar('equipamentos', 'select=id,codigo_frota,tipo,tipo_outro,marca,modelo,km_atual,comps:veiculos(id,placa,codigo_frota,ordem,descricao_composicao,ativo)&ativo=eq.true&order=codigo_frota'),
     cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social')]);
   // frotas desativadas: OS retroativa só para manter o histórico, dentro do período em que a frota estava ativa (Ana, 01/12/2026)
   const des = ((await api.rpc('manut_frotas_desativadas').catch(() => [])) || []).map(e => ({ ...e, _des: true })); eqs.push(...des);
   const eqSel = o?.equipamento_id || estado.params.get('eq') || '';
   const perTxt = e => `${dataBR((e.periodo?.inicio || '').slice(0, 10))} a ${dataHoraBR(e.periodo?.fim)}`;
-  const eqOpt = e => `<option value="${e.id}" ${e.id === eqSel ? 'selected' : ''}>${e._des ? '⛔ DESATIVADA · ' : ''}${esc(e.codigo_frota || '')} · ${esc(nomeTipoEq(e))} · ${esc((e.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem).map(c => c.placa).join(' · '))}${e._des ? ' · ativa de ' + perTxt(e) : ''}</option>`;
+  const eqOpt = e => `<option value="${e.id}" ${e.id === eqSel ? 'selected' : ''}>${e._des ? '⛔ DESATIVADA · ' : ''}${esc(e.codigo_frota || '')} · ${esc(nomeTipoEq(e))} · ${esc((e.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem).map(c => c.codigo_frota ? c.codigo_frota + ' (' + c.placa + ')' : c.placa).join(' · '))}${e._des ? ' · ativa de ' + perTxt(e) : ''}</option>`;
   const tipo = o?.tipo && MO_TIPOS[o.tipo] ? o.tipo : MO_TIPOS[estado.params.get('tipo')] ? estado.params.get('tipo') : 'corretiva';
   tela.innerHTML = `<div class="topo"><div><h1>${o ? 'Editar abertura · ' + esc(o.numero) : 'Nova ordem de serviço'}</h1><p class="sub">Campos com * são obrigatórios. Depois de abrir, descreva o problema de cada unidade e lance os serviços.</p></div></div>
     <form id="f-mo"><div class="cartao"><h2>Equipamento</h2><div class="form">
@@ -184,7 +184,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
   const o = await api.um('manut_os', `id=eq.${id}&select=*,eq:equipamentos(id,codigo_frota,tipo,tipo_outro,marca,modelo,km_atual),forn:fornecedores(razao_social,documento)`);
   if (!o) { tela.innerHTML = '<div class="cartao vazio">OS não encontrada ou sem acesso.</div>'; return; }
   const [unis, fal, srv, its, comps, cs, prz, anx] = await Promise.all([
-    api.listar('veiculos', `equipamento_id=eq.${o.equipamento_id}&order=ordem&select=id,placa,ordem,descricao_composicao,ativo`),
+    api.listar('veiculos', `equipamento_id=eq.${o.equipamento_id}&order=ordem&select=id,placa,codigo_frota,ordem,descricao_composicao,ativo`),
     api.listar('manut_os_falhas', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), api.listar('manut_os_servicos', `os_id=eq.${id}&ativo=eq.true&order=inicio`),
     api.listar('manut_os_itens', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), moComponentes(), moColabs(),
     api.listar('manut_os_prazos', `os_id=eq.${id}&order=em`).catch(() => []), api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&select=descricao,nome_original`).catch(() => [])]);
@@ -207,7 +207,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
         ['Tempo parado', moDur(o.aberta_em || o.criado_em, o.liberado_em || (aberta ? new Date().toISOString() : o.concluida_em))],
         ...(cl !== 'reboque' ? [['Km entrada / saída', [o.km_entrada != null && kmBR(o.km_entrada), o.km_saida != null && kmBR(o.km_saida)].filter(Boolean).join(' → ') || '—']] : []),
         ...(o.atendimento === 'sos' ? [['Km do SOS', o.km_sos_inicial != null ? `${kmBR(o.km_sos_inicial)} → ${o.km_sos_final != null ? kmBR(o.km_sos_final) : '?'}` : 'pendente']] : []),
-        ['Unidades afetadas', afet.length ? `<span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px">${afet.map(u => `<span style="display:inline-flex;flex-direction:column;padding:4px 10px;border:1px solid #D7DBDE;border-radius:8px;background:#F4F7F6;line-height:1.25"><small style="font-weight:500;color:#6B7378;font-size:11px">${esc(u.descricao_composicao || 'Unidade')}</small>${esc(u.placa || '')}</span>`).join('')}</span>` : '—'], ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']].map(([k, v]) => `<div><div class="muted">${k}</div><b>${v}</b></div>`).join('')}
+        ['Unidades afetadas', afet.length ? `<span style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px">${afet.map(u => `<span style="display:inline-flex;flex-direction:column;padding:4px 10px;border:1px solid #D7DBDE;border-radius:8px;background:#F4F7F6;line-height:1.25"><small style="font-weight:500;color:#6B7378;font-size:11px">${esc(u.descricao_composicao || 'Unidade')}</small>${u.codigo_frota ? esc(u.codigo_frota) + ' · ' : ''}${esc(u.placa || '')}</span>`).join('')}</span>` : '—'], ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']].map(([k, v]) => `<div><div class="muted">${k}</div><b>${v}</b></div>`).join('')}
       <div class="largo"><div class="muted">Relato geral</div><div style="white-space:pre-line">${esc(o.problema || '')}</div></div></div></div>
 
     <div class="cartao"><h2>Problema de cada unidade</h2>${!v2 ? '<p class="muted">OS aberta antes do novo modelo.</p>' : ''}
@@ -448,7 +448,7 @@ async function moPdf(o, D) {
   cartoes([['Frota', o.eq?.codigo_frota || '—', true], ['Tipo', MO_TIPOS[o.tipo] || o.tipo], ['Atendimento', o.atendimento ? (o.atendimento === 'sos' ? 'SOS' : 'Na base') : ''],
     ['Situação', (ST_OS[o.status] || [o.status])[0], true], ['Validação', o.validacao ? MO_VAL[o.validacao][0] : ''], ['Oficina', o.oficina === 'externa' ? 'Terceiro' : 'Equipe própria'],
     ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']]);
-  if (D.afet.length) cartoes(D.afet.map(u => [u.descricao_composicao || 'Unidade', u.placa || moUni(u)]));
+  if (D.afet.length) cartoes(D.afet.map(u => [u.descricao_composicao || 'Unidade', (u.codigo_frota ? u.codigo_frota + ' · ' : '') + (u.placa || '')]));
   tab(['Abertura', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? ['Km SOS'] : [])],
     [[dataHoraBR(o.aberta_em || o.criado_em), dataHoraBR(o.previsao_liberacao) || '—', dataHoraBR(o.liberado_em) || '—', moDur(o.aberta_em || o.criado_em, o.liberado_em),
       ...(D.cl !== 'reboque' ? [`${o.km_entrada ?? '—'} → ${o.km_saida ?? '—'}`] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? [`${o.km_sos_inicial ?? '—'} → ${o.km_sos_final ?? '—'}`] : [])]], { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });

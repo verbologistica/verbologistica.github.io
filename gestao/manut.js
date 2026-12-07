@@ -94,7 +94,7 @@ async function formOS(tela, o = null) {
   tela.innerHTML = `<div class="topo"><div><h1>${o ? 'Editar ' + esc(o.numero) : 'Nova ordem de serviço'}</h1><p class="sub">${ed ? 'Abra a OS, lance peças e serviços e conclua quando o equipamento for liberado' : 'Relate o problema: a manutenção vai avaliar'}</p></div></div>
     <form id="f-os" class="cartao"><div class="form">
       <label class="campo largo">Equipamento *<select name="equipamento_id" required><option value="">Selecione…</option>${optEq(eqs, eqSel)}</select></label>
-      <label class="campo">Composição (placa)<select name="veiculo_id"><option value="">O conjunto / não se aplica</option>${comps.map(c => `<option value="${c.id}" ${c.id === o?.veiculo_id ? 'selected' : ''}>${esc((c.descricao_composicao || 'Composição ' + c.ordem) + ' · ' + c.placa)}</option>`).join('')}</select></label>
+      <label class="campo">Composição (placa)<select name="veiculo_id"><option value="">O conjunto / não se aplica</option>${comps.map(c => `<option value="${c.id}" ${c.id === o?.veiculo_id ? 'selected' : ''}>${esc(rotUni(c))}</option>`).join('')}</select></label>
       <label class="campo">Tipo<select name="tipo" data-valor="${esc(o?.tipo || '')}">${Object.entries(TIPOS_OS).map(([k, t]) => `<option value="${k}" ${k === (o?.tipo || 'corretiva') ? 'selected' : ''}>${t}</option>`).join('')}<option value="Outro">Outro</option></select></label>
       <label class="campo">Prioridade<select name="prioridade">${Object.entries(PRIOR_OS).map(([k, [t]]) => `<option value="${k}" ${k === (o?.prioridade || 'normal') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="campo largo">Problema relatado *<textarea name="problema" rows="3" required>${esc(o?.problema || '')}</textarea></label>
@@ -114,7 +114,7 @@ async function formOS(tela, o = null) {
   f.equipamento_id.onchange = async () => { const e = eqs.find(x => x.id === f.equipamento_id.value);
     if (e && !f.km.value && e.km_atual != null) f.km.placeholder = 'atual: ' + e.km_atual;
     const cps = e ? await api.listar('veiculos', `equipamento_id=eq.${e.id}&ativo=eq.true&order=ordem`).catch(() => []) : [];
-    f.veiculo_id.innerHTML = `<option value="">O conjunto / não se aplica</option>${cps.map(c => `<option value="${c.id}">${esc((c.descricao_composicao || 'Composição ' + c.ordem) + ' · ' + c.placa)}</option>`).join('')}`; };
+    f.veiculo_id.innerHTML = `<option value="">O conjunto / não se aplica</option>${cps.map(c => `<option value="${c.id}">${esc(rotUni(c))}</option>`).join('')}`; };
   const sCausa = () => { if ($('#b-lei')) $('#b-lei').hidden = !['mau_uso', 'acidente', 'vandalismo'].includes(f.causa.value); };
   f.causa?.addEventListener('change', sCausa); sCausa();
   f.onsubmit = async e => { e.preventDefault(); const d = formDados(f);
@@ -141,7 +141,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
   const ed = editaManut(), aberta = !['concluida', 'cancelada'].includes(o.status);
   const tot = t => its.filter(i => t.includes(i.tipo)).reduce((a, i) => a + Number(i.valor_total || 0), 0);
   tela.innerHTML = `
-    <div class="topo"><div><h1>${esc(o.numero)} · ${esc(o.eq ? rotuloEq(o.eq) : '')}</h1><p class="sub">${tagSt(ST_OS, o.status)} ${tagSt(PRIOR_OS, o.prioridade)} · ${esc(nomeTipoOS(o.tipo))}${veic ? ' · placa ' + esc(veic.placa) : ''} · aberta em ${dataHoraBR(o.criado_em)} por ${esc(o.solic?.nome || '')}${o.origem === 'checklist' ? ' (checklist)' : o.origem === 'plano' ? ' (plano preventivo)' : ''}</p></div>
+    <div class="topo"><div><h1>${esc(o.numero)} · ${esc(o.eq ? rotuloEq(o.eq) : '')}</h1><p class="sub">${tagSt(ST_OS, o.status)} ${tagSt(PRIOR_OS, o.prioridade)} · ${esc(nomeTipoOS(o.tipo))}${veic ? ' · ' + esc(rotUni(veic)) : ''} · aberta em ${dataHoraBR(o.criado_em)} por ${esc(o.solic?.nome || '')}${o.origem === 'checklist' ? ' (checklist)' : o.origem === 'plano' ? ' (plano preventivo)' : ''}</p></div>
       <div class="acoes">${ed && aberta ? `${o.status === 'aberta' ? '<button class="btn" data-st="em_execucao">Iniciar</button>' : ''}${o.status !== 'aguardando_peca' ? '<button class="btn" data-st="aguardando_peca">Aguardando peça</button>' : ''}
         ${o.status !== 'aguardando_terceiro' ? '<button class="btn" data-st="aguardando_terceiro">Aguardando terceiro</button>' : ''}${o.status !== 'em_execucao' && o.status !== 'aberta' ? '<button class="btn" data-st="em_execucao">Retomar</button>' : ''}
         <button class="btn prim" id="concluir">Concluir</button><a class="btn" href="#/manut/os/editar/${id}">Editar</a><button class="btn perigo" id="cancelar">Cancelar</button>` : ''}
@@ -209,7 +209,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
   $$('[data-rem]', tela).forEach(b => b.onclick = async () => { if (!await confirmar('Remover este lançamento? Peça do estoque volta ao almoxarifado.')) return;
     try { await api.alterar('manut_os_itens', `id=eq.${b.dataset.rem}`, { ativo: false }); delete estado.cache.almox_itens; navegar(); } catch (err) { falha(err); } });
   $('#imprimir').onclick = async () => { const m = await modeloPorCodigo('MAN-OS-001'); if (!m) return aviso('Modelo da OS não encontrado.', true);
-    await gerarDocumento(m, null, { os: { numero: o.numero, equipamento: o.eq ? rotuloEq(o.eq) + (veic ? ' · placa ' + veic.placa : '') : '', km: o.km != null ? kmBR(o.km) : '', horimetro: o.horimetro ?? '',
+    await gerarDocumento(m, null, { os: { numero: o.numero, equipamento: o.eq ? rotuloEq(o.eq) + (veic ? ' · ' + rotUni(veic) : '') : '', km: o.km != null ? kmBR(o.km) : '', horimetro: o.horimetro ?? '',
       tipo: nomeTipoOS(o.tipo), prioridade: PRIOR_OS[o.prioridade]?.[0], abertura: dataHoraBR(o.criado_em), oficina: o.oficina === 'externa' ? 'Externa — ' + (o.forn?.razao_social || '') : 'Interna',
       problema_html: esc(o.problema).replace(/\n/g, '<br>'), diagnostico_html: esc(o.diagnostico || '').replace(/\n/g, '<br>') || '<br><br><br>', solucao_html: esc(o.solucao || '').replace(/\n/g, '<br>') || '<br><br><br><br>',
       tabela_itens: `<table border="1" cellpadding="5" style="border-collapse:collapse;width:100%;font-size:12px"><tr><th>Tipo</th><th>Descrição</th><th>Qtd</th><th>Total</th></tr>${its.map(i => `<tr><td>${ITEM_OS[i.tipo]}</td><td>${esc(i.descricao)}</td><td>${Number(i.quantidade).toLocaleString('pt-BR')}</td><td>${brl(i.valor_total)}</td></tr>`).join('')}${'<tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'.repeat(its.length ? 2 : 6)}</table>` } }); };
@@ -352,7 +352,7 @@ rota('/manut/hodometro', async tela => {
 // ===================== Pneus =====================
 rota('/manut/pneus', async tela => {
   const sts = pLista('status'), st = sts[0] || '', eqs_ = pLista('eq'), eq = eqs_.length === 1 ? eqs_[0] : '';
-  const [ps, eqs] = await Promise.all([api.listar('pneus', `ativo=eq.true${sts.length ? '&status=in.(' + sts.join(',') + ')' : '&status=neq.sucata'}${eqs_.length ? '&equipamento_id=in.(' + eqs_.join(',') + ')' : ''}&select=*,e:equipamentos(codigo_frota),v:veiculos(placa)&order=numero_fogo`), eqsAtivos()]);
+  const [ps, eqs] = await Promise.all([api.listar('pneus', `ativo=eq.true${sts.length ? '&status=in.(' + sts.join(',') + ')' : '&status=neq.sucata'}${eqs_.length ? '&equipamento_id=in.(' + eqs_.join(',') + ')' : ''}&select=*,e:equipamentos(codigo_frota),v:veiculos(placa,codigo_frota)&order=numero_fogo`), eqsAtivos()]);
   const cpk = p => p.km_acumulado > 0 && p.custo ? (Number(p.custo) / p.km_acumulado * 1000) : null;
   tela.innerHTML = `
     <div class="topo"><div><h1>Pneus</h1><p class="sub">${ps.length} pneu(s) · controle por número de fogo</p></div>${editaManut() ? '<button class="btn prim" id="novo-pneu">+ Cadastrar pneu</button>' : ''}</div>
@@ -361,7 +361,7 @@ rota('/manut/pneus', async tela => {
     <div class="cartao">${ps.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Fogo</th><th>Pneu</th><th>Vida</th><th>Situação</th><th>Onde</th><th class="num">Sulco</th><th class="num">Km rodado</th><th class="num">Custo/1000 km</th><th></th></tr></thead><tbody>
       ${ps.map(p => `<tr><td data-r="Fogo" class="mono"><a href="#/manut/pneus/ver/${p.id}"><b>${esc(p.numero_fogo)}</b></a></td><td data-r="Pneu">${esc([p.marca, p.modelo, p.medida].filter(Boolean).join(' '))}</td>
         <td data-r="Vida">${p.vida ? p.vida + 'ª recapagem' : 'Novo'}</td><td data-r="Situação">${tagSt(ST_PNEU, p.status)}</td>
-        <td data-r="Onde">${p.status === 'montado' ? `${esc(p.e?.codigo_frota || '')}${p.v ? ' · ' + esc(p.v.placa) : ''} · <b>${esc(p.posicao || '')}</b>` : '—'}</td>
+        <td data-r="Onde">${p.status === 'montado' ? `${esc(p.e?.codigo_frota || '')}${p.v ? ' · ' + esc(p.v.codigo_frota ? p.v.codigo_frota + ' (' + p.v.placa + ')' : p.v.placa) : ''} · <b>${esc(p.posicao || '')}</b>` : '—'}</td>
         <td data-r="Sulco" class="num">${p.sulco_atual != null ? `<span class="tag ${p.sulco_atual <= 1.6 ? 'vermelho' : p.sulco_atual <= 3 ? 'amarelo' : 'verde'}">${String(p.sulco_atual).replace('.', ',')} mm</span>` : '—'}</td>
         <td data-r="Km" class="num">${kmBR(p.km_acumulado + (p.status === 'montado' && p.km_montagem != null && p.e ? 0 : 0))}</td><td data-r="Custo/1000 km" class="num">${cpk(p) ? brl(cpk(p)) : '—'}</td>
         <td>${editaManut() ? `<button class="btn peq" data-mov="${p.id}">Movimentar</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhum pneu.</div>'}</div>
@@ -411,7 +411,7 @@ async function movPneu(p, eqs) {
     <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Registrar</button></div></form>`,
     { aoAbrir: raiz => { const f = $('form', raiz);
         const carrega = async () => { const cps = f.equipamento_id.value ? await api.listar('veiculos', `equipamento_id=eq.${f.equipamento_id.value}&ativo=eq.true&order=ordem`).catch(() => []) : [];
-          f.veiculo_id.innerHTML = `<option value="">—</option>${cps.map(c => `<option value="${c.id}" ${c.id === p.veiculo_id ? 'selected' : ''}>${esc((c.descricao_composicao || 'Composição ' + c.ordem) + ' · ' + c.placa)}</option>`).join('')}`; };
+          f.veiculo_id.innerHTML = `<option value="">—</option>${cps.map(c => `<option value="${c.id}" ${c.id === p.veiculo_id ? 'selected' : ''}>${esc(rotUni(c))}</option>`).join('')}`; };
         const s = () => { const t = f.tipo.value; $('#b-eq', raiz).hidden = !['montagem', 'rodizio'].includes(t); $('#b-comp', raiz).hidden = !['montagem', 'rodizio'].includes(t); $('#b-pos', raiz).hidden = !['montagem', 'rodizio'].includes(t);
           $('#b-custo', raiz).hidden = !['retorno_recapagem', 'retorno_conserto'].includes(t); $('#b-forn', raiz).hidden = !t.includes('recapagem') && !t.includes('conserto'); $('#m-suc', raiz).hidden = t !== 'sucata'; };
         f.tipo.onchange = s; f.equipamento_id.onchange = carrega; s(); carrega(); },
