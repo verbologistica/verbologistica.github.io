@@ -188,17 +188,19 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
       ${emps.length ? `<label class="campo largo">Quem assina pela empresa<select name="resp">${opResp(e0)}</select><small class="muted" id="g-resp"></small></label>` : ''}
       ${cands.length ? `<label class="campo largo">Candidato<select name="cand" required><option value="">Escolha o candidato…</option>${cands.map(c => `<option value="${c.id}">${esc(c.nome)}${c.cargo_pretendido ? ' · ' + esc(c.cargo_pretendido) : ''}</option>`).join('')}<option value="__outro">Não está na lista (digitar)</option></select></label>` : ''}
       ${usaColab ? `<label class="campo largo">Colaborador<select name="colab"><option value="">Escolha o colaborador…</option>
-        ${cols.map(c => `<option value="${c.id}" ${c.id === colaboradorId ? 'selected' : ''}>${esc(c.nome)}${c.cargo ? ' · ' + esc(c.cargo) : ''}</option>`).join('')}</select></label>` : ''}
+        <option value="__cand">Candidato ainda não admitido (digitar o nome)</option>${cols.map(c => `<option value="${c.id}" ${c.id === colaboradorId ? 'selected' : ''}>${esc(c.nome)}${c.cargo ? ' · ' + esc(c.cargo) : ''}</option>`).join('')}</select></label>
+      <div class="largo form" id="g-cand" hidden style="padding:0"><label class="campo largo">Nome completo do candidato *<input name="cand_nome_m"></label><label class="campo">CPF<input name="cand_cpf_m" inputmode="numeric" data-cpf placeholder="000.000.000-00"></label><label class="campo">Cargo<input name="cand_cargo_m"></label></div>` : ''}
       ${L.map(campoLacuna).join('')}
       ${!lacunas.length && !usaColab ? '<p class="muted largo">Este modelo não pede nada: os dados vêm do cadastro.</p>' : ''}</div>
     <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button>
       ${ehWord ? '<button class="btn prim" value="docx">Gerar Word (.docx)</button>' : '<button class="btn" value="doc">Baixar Word</button><button class="btn prim" value="pdf">Gerar PDF</button>'}</div></form>`, {
-    validar: d => /\{\{\s*colaborador\./.test(modelo.conteudo_html || '') && !d.colab ? 'Escolha o colaborador.' : null,
+    validar: d => d.colab === '__cand' && !(d.cand_nome_m || '').trim() ? 'Digite o nome completo do candidato.' : /\{\{\s*colaborador\./.test(modelo.conteudo_html || '') && !d.colab ? 'Escolha o colaborador ou “Candidato ainda não admitido”.' : null,
     aoAbrir: raiz => { const f = $('form', raiz);
       $$('[data-cpf]', f).forEach(i => i.addEventListener('input', () => { const d = i.value.replace(/\D/g, '').slice(0, 11); i.value = d.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2'); }));
       $$('[data-clinica]', f).forEach(sel => sel.addEventListener('change', () => {
         const op = sel.selectedOptions[0], outro = f.elements[sel.name + '_outro']; outro.hidden = sel.value !== '__outro';
         const iEnd = L.findIndex(x => x.tipo === 'endclinica'); if (iEnd >= 0 && op?.dataset.end) f.elements['l_' + iEnd].value = op.dataset.end; }));
+      if (f.colab) { const tg = () => { $('#g-cand', f).hidden = f.colab.value !== '__cand'; }; f.colab.addEventListener('change', tg); tg(); }
       if (f.cand) f.cand.addEventListener('change', () => $$('[data-cand-manual]', f).forEach(l => { l.hidden = f.cand.value !== '__outro'; }));
       if (!f.resp) return;
       const empAtual = () => emps.find(x => x.id === f.empresa.value) || e0;
@@ -211,7 +213,9 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
     const empSel = emps.find(e => e.id === r.empresa) || null;
     const rpSel = empSel && r.resp !== 'eu' ? respsDe(empSel)[+r.resp] : null;
     const respObj = empSel ? (rpSel ? { nome: rpSel.nome, cargo: rpSel.cargo || '', cpf: soDigitos(rpSel.cpf || ''), email: rpSel.email || '' } : { nome: estado.usuario.nome, cargo: '', cpf: '', email: '' }) : null;
-    const ctx = Object.assign(await contextoDocumento(r.colab || null, empSel, respObj), extra);
+    const ehCand = r.colab === '__cand';
+    const ctx = Object.assign(await contextoDocumento(ehCand ? null : r.colab || null, empSel, respObj), extra);
+    if (ehCand) ctx.colaborador = { ...(ctx.colaborador || {}), nome: r.cand_nome_m.trim(), cpf: r.cand_cpf_m ? fmtCPF(soDigitos(r.cand_cpf_m)) : '', cargo: r.cand_cargo_m || '' };
     const cand = cands.find(c => c.id === r.cand);
     const resp_ = (x, k) => { let v = r['l_' + k] || '';
       if (x.tipo === 'cand_nome' && cand) v = cand.nome;
@@ -232,7 +236,7 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
       const html = paginaDocumento(modelo.titulo, preencherModelo(modelo.conteudo_html, ctx, respostas), ctx, modelo.codigo ? `${modelo.codigo} v${modelo.versao}` : '');
       if (r._acao === 'doc') baixarArquivo('﻿' + html, nomeArq + '.doc', 'application/msword'); else abrirParaImprimir(html);
     }
-    await api.inserir('documentos_gerados', { modelo_id: modelo.id, modelo_versao: modelo.versao, colaborador_id: r.colab || null, dados: respostas }).catch(() => {});
+    await api.inserir('documentos_gerados', { modelo_id: modelo.id, modelo_versao: modelo.versao, colaborador_id: ehCand ? null : r.colab || null, dados: ehCand ? { ...respostas, candidato: { nome: r.cand_nome_m.trim(), cpf: soDigitos(r.cand_cpf_m || ''), cargo: r.cand_cargo_m || '' } } : respostas }).catch(() => {});
   } catch (err) { falha(err.properties?.errors ? new Error('O arquivo Word tem uma marcação {{ }} incompleta: ' + err.properties.errors.map(e => e.properties?.explanation).join('; ')) : err); }
 }
 
