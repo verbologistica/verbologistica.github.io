@@ -1920,3 +1920,32 @@ function filtroLocal(tela, { itens, antes, campos = [], busca = true, periodo = 
   setInterval(checar, 5 * 60 * 1000);
   setTimeout(checar, 30 * 1000);
 })();
+
+
+// ===================== Balão de avisos (Ana, 10/12/2026) =====================
+// Todo aviso novo aparece em balão no alto da tela com "Ver agora" e "Ver mais tarde". As duas opções registram
+// que a pessoa viu (data, hora e como), para ninguém dizer que não viu. "Ver agora" também marca como lido e abre.
+let _balaoVistos = new Set();
+async function balaoAvisos() {
+  if (!estado.usuario || document.hidden) return;
+  let xs; try { xs = await api.listar('notificacoes', `usuario_id=eq.${estado.usuario.id}&visualizada_em=is.null&lida=eq.false&criado_em=gte.${new Date(Math.max(Date.now() - 7 * 864e5, Date.parse('2026-12-10T00:00:00-03:00'))).toISOString()}&order=criado_em.desc&limit=20`); } catch (e) { return; }
+  xs = xs.filter(x => !_balaoVistos.has(x.id));
+  let el = document.getElementById('balao-avisos');
+  if (!xs.length) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'balao-avisos'; document.body.append(el);
+    document.head.insertAdjacentHTML('beforeend', `<style>#balao-avisos{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:120;display:flex;flex-direction:column;gap:8px;width:min(560px,calc(100vw - 32px))}
+      #balao-avisos .bal{background:#fff;border:1px solid #D7DBDE;border-left:5px solid #00684A;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:10px 14px;animation:balEntra .25s ease-out}
+      #balao-avisos .bal b{display:block}#balao-avisos .bal .acoes{margin-top:8px;display:flex;gap:8px;justify-content:flex-end}
+      @keyframes balEntra{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}</style>`); }
+  const mostra = xs.slice(0, 3);
+  el.innerHTML = mostra.map(x => `<div class="bal" data-bal="${x.id}"><b>${esc(x.titulo || 'Aviso')}</b>${x.corpo ? `<div class="muted" style="font-size:13px">${esc(String(x.corpo).slice(0, 220))}</div>` : ''}
+      <div class="muted" style="font-size:11px">${dataHoraBR(x.criado_em)}</div>
+      <div class="acoes"><button type="button" class="btn peq" data-bal-d="depois">Ver mais tarde</button>${x.link ? '<button type="button" class="btn peq prim" data-bal-d="agora">Ver agora</button>' : '<button type="button" class="btn peq prim" data-bal-d="agora">Ok, vi</button>'}</div></div>`).join('')
+    + (xs.length > 3 ? `<div class="bal" style="border-left-color:#6B7378;padding:6px 14px"><a href="#/inicio" data-bal-todos>+ ${xs.length - 3} aviso(s) · ver todos</a></div>` : '');
+  $$('[data-bal-d]', el).forEach(b => b.onclick = async () => { const box = b.closest('[data-bal]'), id = box.dataset.bal, x = mostra.find(n => n.id === id), agora = b.dataset.balD === 'agora';
+    _balaoVistos.add(id); box.remove();
+    try { await api.alterar('notificacoes', `id=eq.${id}`, { visualizada_em: new Date().toISOString(), visualizada_como: agora ? 'ver_agora' : 'ver_mais_tarde', ...(agora ? { lida: true } : {}) }); } catch (e) { }
+    if (agora && x?.link) location.hash = x.link.replace(/^#?/, '#');
+    if (!el.querySelector('[data-bal]')) balaoAvisos(); });
+}
+setInterval(balaoAvisos, 60000); setTimeout(balaoAvisos, 5000);
