@@ -260,7 +260,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
       <div class="acoes">${aberta ? '<button class="btn" id="nova-prop">+ Proposta</button><button class="btn prim" id="enviar">Enviar para aprovação</button>' : ''}
         ${souAprovador ? '<a class="btn prim" href="#/aprovacoes">Decidir em Aprovações</a>' : ''}
         ${ehComprador() && ['aberta', 'aguardando_aprovacao'].includes(c.status) ? '<button class="btn perigo" id="cancelar-cot">Cancelar compra</button>' : ''}
-        <button class="btn" onclick="history.back()">Voltar</button></div></div>
+        <button class="btn" id="pdf-cotacao">⬇ PDF da cotação</button><button class="btn" onclick="history.back()">Voltar</button></div></div>
     ${c.status === 'aguardando_aprovacao' && c.comprador_id === estado.usuario.id ? '<div class="cartao alerta-obs">Esta compra está com o aprovador. Quem cotou não aprova a própria compra; se foi um teste ou não vai mais acontecer, use <b>Cancelar compra</b>.</div>' : ''}
     ${c.status === 'aberta' && c.comentario_aprovacao ? `<div class="cartao alerta-obs"><b>Devolvida pelo aprovador:</b> ${esc(c.comentario_aprovacao)}</div>` : ''}
     <div class="grade" style="margin-bottom:16px">
@@ -283,6 +283,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
     <div class="cartao"><h2>Itens pedidos</h2>${tabelaItens(itens.map(i => ({ ...i, valor: i.valor_estimado })), 'Valor unit. estimado')}</div>
     ${aprs.length ? `<div class="cartao"><h2>Aprovação</h2><ul class="lista-simples">${aprs.map(a => `<li><span>${a.decisao === 'pendente' ? 'Aguardando ' + esc(aguardandoTxt(a, nomesAp)) : `${tag(a.decisao)}${a.aprovador_id && nomesAp[a.aprovador_id] ? ' por ' + esc(nomesAp[a.aprovador_id].nome) : ''}`} ${a.comentario ? esc(a.comentario) : ''}</span><span class="muted">${dataHoraBR(a.decidido_em || a.solicitado_em)}</span></li>`).join('')}</ul></div>` : ''}`;
 
+  $('#pdf-cotacao').addEventListener('click', e => ocupado(e.currentTarget, () => pdfCotacao(c, { r, itens, props, fs, aprs, nomesAp, venc, menor, exig, conta }).catch(falha)));
   $('#cancelar-cot')?.addEventListener('click', async () => {
     const motivo = await confirmar('Cancelar esta compra? A requisição, a cotação e a aprovação pendente são canceladas (o histórico fica guardado).', { comMotivo: true, botao: 'Cancelar compra' });
     if (!motivo) return;
@@ -967,4 +968,66 @@ async function linhaTempoReq(id, box) {
         ${o.itens ? `<div class="muted" style="margin-top:4px">${esc(o.itens)}</div>` : ''}
         <div class="lt-orc-arq">${(o.anexos || []).length ? o.anexos.map(a => `<span class="anexo" data-arquivo="${esc(a.caminho)}" title="Baixar / abrir">${a.tipo?.includes('pdf') ? '📄' : a.tipo?.startsWith('image/') ? '🖼️' : '📎'} ${esc(a.nome || 'orçamento')}</span>`).join('') : '<span class="muted">sem arquivo anexado</span>'}</div>
       </div>`).join('')}</div>` : ''}`;
+}
+
+
+// ===================== PDF da cotação no papel timbrado da Verbo, com os orçamentos anexados (Ana, 10/12/2026) =====================
+async function pdfCotacao(c, D) {
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  const E = (await empresasL().catch(() => []))[0] || {}, IMG = await imagensTimbrado(false);
+  const { r, itens, props, fs, aprs, nomesAp, venc, menor, exig, conta } = D;
+  const ids = props.map(p => p.id);
+  const ANX = [...(ids.length ? await api.listar('anexos', `entidade=eq.proposta&entidade_id=in.(${ids.join(',')})&cancelado_em=is.null&select=entidade_id,caminho_arquivo,nome_original,tipo_mime,descricao,enviado_em&order=enviado_em`).catch(() => []) : []),
+    ...await api.listar('anexos', `entidade=eq.cotacao&entidade_id=eq.${c.id}&cancelado_em=is.null&select=entidade_id,caminho_arquivo,nome_original,tipo_mime,descricao,enviado_em&order=enviado_em`).catch(() => [])];
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, TOPO = 40, BASE = 268, W = MR - ML;
+  const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222], fundo: [244, 247, 246] };
+  const feitas = new Set(), moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, E, IMG); } };
+  let y = 44; const precisa = h => { if (y + h > BASE) { doc.addPage(); moldura(); y = TOPO + 4; } };
+  const T = (txt, sz = 10, cor = C.texto, b = 'bold', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(txt, x, y); };
+  const sec = t => { precisa(16); y += 1; doc.setFillColor(...C.verde); doc.rect(ML, y - 3.9, 1.2, 4.8, 'F'); T(t, 11, C.verde, 'bold', ML + 4.5); y += 6.5; };
+  const tab = (head, body, extra = {}) => { doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR, top: TOPO + 4, bottom: 297 - BASE }, theme: 'grid', head: [head], body, willDrawPage: moldura,
+    styles: { font: 'helvetica', fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.4 }, headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, ...extra }); y = doc.lastAutoTable.finalY + 6; };
+  const par = (txt, sz = 9, cor = C.texto) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(sz); doc.setTextColor(...cor); const l = doc.splitTextToSize(txt, W); precisa(l.length * 4 + 3); doc.text(l, ML, y); y += l.length * 4 + 3; };
+  const nF = id => nomeForn(fs[id]) || '—';
+  moldura();
+  T(`Cotação ${c.numero || ''}`, 16); y += 6;
+  tab(['Requisição', 'Situação', 'Estimado', 'Menor proposta', 'Escolhida', 'Propostas'],
+    [[r?.numero || '—', ({ aberta: 'Em cotação', aguardando_aprovacao: 'Aguardando aprovação', aprovada: 'Aprovada', reprovada: 'Reprovada', cancelada: 'Cancelada' })[c.status] || c.status, brl(r?.valor_estimado), props.length ? brl(menor) : '—', venc ? `${brl(venc.valor_total)} · ${nF(venc.fornecedor_id)}` : '—', `${props.length} de ${exig} exigida(s)`]],
+    { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
+  if (r?.justificativa) { sec('Justificativa da compra'); par(r.justificativa); }
+  sec('Propostas');
+  if (props.length) tab(['Fornecedor', 'Valor total', 'Entrega', 'Pagamento', 'Validade', 'Situação', 'Anexos'],
+    props.map(p => [nF(p.fornecedor_id) + (p.itens_descricao ? '\n' + p.itens_descricao : '') + (p.observacao ? '\n' + p.observacao : ''), brl(p.valor_total), p.prazo_entrega_dias != null ? p.prazo_entrega_dias + ' dia(s)' : '—',
+      p.condicao_pagamento || '—', p.validade ? dataBR(p.validade) : '—', [p.vencedora && 'Escolhida', Number(p.valor_total) === menor && 'Menor preço'].filter(Boolean).join(' · ') || '—',
+      String(ANX.filter(a => a.entidade_id === p.id).length || '—')]),
+    { columnStyles: { 1: { halign: 'right' } }, didParseCell: h => { if (h.section === 'body' && props[h.row.index]?.vencedora) h.cell.styles.fillColor = [229, 242, 237]; } });
+  else par('Nenhuma proposta lançada.', 9, C.cinza);
+  if (c.justificativa_menos_orcamentos) par(`Menos orçamentos que o exigido (${props.length} de ${exig}): ${c.justificativa_menos_orcamentos}`);
+  if (c.justificativa_escolha) par(`Por que não a mais barata: ${c.justificativa_escolha}`);
+  if (conta) par(`Conta do plano: ${conta.codigo} ${conta.nome}`, 8.5, C.cinza);
+  if (itens.length) { sec('Itens pedidos'); tab(['Item', 'Qtd', 'Un.', 'Valor unit. estimado'], itens.map(i => [i.descricao || '', Number(i.quantidade || 0).toLocaleString('pt-BR'), i.unidade || '', i.valor_estimado != null ? brl(i.valor_estimado) : '—']), { columnStyles: { 1: { halign: 'right' }, 3: { halign: 'right' } } }); }
+  if (aprs.length) { sec('Aprovação'); tab(['Decisão', 'Por', 'Quando', 'Comentário'], aprs.map(a => [a.decisao === 'pendente' ? 'Aguardando' : a.decisao, a.aprovador_id && nomesAp[a.aprovador_id] ? nomesAp[a.aprovador_id].nome : '—', dataHoraBR(a.decidido_em || a.solicitado_em), a.comentario || ''])); }
+  // anexos: lista aqui; imagens em páginas próprias; PDFs entram inteiros no final
+  const ehImg = a => /^image\//.test(a.tipo_mime || '') || /\.(jpe?g|png|webp)$/i.test(a.nome_original || ''), ehPdf = a => /pdf/.test(a.tipo_mime || '') || /\.pdf$/i.test(a.nome_original || '');
+  const dono = a => a.entidade_id === c.id ? 'Cotação' : nF(props.find(p => p.id === a.entidade_id)?.fornecedor_id);
+  const pdfs = [];
+  if (ANX.length) { sec('Anexos (orçamentos)'); tab(['#', 'Fornecedor', 'Arquivo', 'No PDF'], ANX.map((a, k) => [String(k + 1), dono(a), a.nome_original || '', ehImg(a) || ehPdf(a) ? 'Página anexa' : 'Só no sistema']));
+    for (const [k, a] of ANX.entries()) {
+      if (ehPdf(a)) { try { pdfs.push(await (await blobAnexo(a)).arrayBuffer()); } catch (e) { } continue; }
+      if (!ehImg(a)) continue;
+      try { const url = await new Promise((ok, er) => { blobAnexo(a).then(b => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); }, er); });
+        const im = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = er; i.src = url; });
+        const cv = document.createElement('canvas'), f = Math.min(1, 1800 / Math.max(im.width, im.height)); cv.width = im.width * f; cv.height = im.height * f; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+        doc.addPage(); moldura(); y = TOPO + 4; sec(`Anexo ${k + 1} · ${dono(a)} · ${a.nome_original || ''}`);
+        const mw = W, mh = BASE - y - 2, s = Math.min(mw / cv.width, mh / cv.height), w = cv.width * s, h = cv.height * s;
+        doc.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', ML + (mw - w) / 2, y, w, h); } catch (e) { } } }
+  paginarTimbrado(doc, false);
+  const nome = `Cotacao ${c.numero || ''}.pdf`;
+  if (!pdfs.length) { doc.save(nome); return; }
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js');
+  const out = await window.PDFLib.PDFDocument.load(doc.output('arraybuffer'));
+  for (const buf of pdfs) { try { const src = await window.PDFLib.PDFDocument.load(buf, { ignoreEncryption: true }); (await out.copyPages(src, src.getPageIndices())).forEach(p => out.addPage(p)); } catch (e) { } }
+  const blob = new Blob([await out.save()], { type: 'application/pdf' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
