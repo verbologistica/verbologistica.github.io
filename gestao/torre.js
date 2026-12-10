@@ -65,7 +65,7 @@ async function torrePendencias() {
   return { saP, jor, seg, segV, total: saP.length + jor.length + segV.length, todos: saP.length + jor.length + seg.length, em: Date.now() };
 }
 let _torreP = null, _torreMudo = 0, _torreResp = null;
-if (!document.getElementById('tf-css2')) document.head.insertAdjacentHTML('beforeend', '<style id="tf-css2">#torre-alerta.discreto{left:auto!important;right:12px;bottom:12px;border-radius:999px;padding:4px 6px;background:#5B2A86;box-shadow:0 2px 8px rgba(0,0,0,.25)}#torre-alerta.discreto a{border:none;background:none;font-weight:600}</style>');
+if (!document.getElementById('tf-css2')) document.head.insertAdjacentHTML('beforeend', '<style id="tf-css2">#torre-alerta.discreto{left:auto!important;right:12px;bottom:12px;border-radius:999px;padding:4px 6px;background:#5B2A86;box-shadow:0 2px 8px rgba(0,0,0,.25)}#torre-alerta.discreto a{border:none;background:none;font-weight:700;color:#fff!important;font-size:14px;padding:2px 8px;text-shadow:0 1px 1px rgba(0,0,0,.35)}#torre-alerta.discreto{color:#fff}</style>');
 // pausar som 10 min (Ana, 01/12/2026): guardado neste navegador, vale para todos os alertas da operação; o aviso continua na tela
 try { _torreMudo = Number(localStorage.getItem('vg-torre-mudo')) || 0; } catch (e) { }
 function torreSomOk() { return Date.now() >= _torreMudo; }
