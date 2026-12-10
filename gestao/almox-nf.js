@@ -567,6 +567,7 @@ rota('/manut/fechamento/ver/:id', async (tela, id) => {
     try { await api.rpc('manut_fech_enviar', { p_id: id, p_valor_medicao: num(r.valor), p_justificativa: r.just || null }); aviso('Enviado para aprovação do coordenador de manutenção.'); navegar(); } catch (err) { falha(err); } });
   const decidir = async aprovar => { let motivo = null;
     if (!aprovar) { motivo = await confirmar('Devolver o fechamento para a Manutenção corrigir?', { comMotivo: true, botao: 'Devolver' }); if (!motivo) return; motivo = motivo.motivo || motivo; }
+    else if (D.na_alcada === false) { motivo = await confirmar(`Aprovar o fechamento ${f.numero} de ${brl(med)} FORA da sua alçada? Justifique: fica registrado.`, { comMotivo: true, botao: 'Aprovar' }); if (!motivo) return; motivo = motivo.motivo || motivo; }
     else if (!await confirmar(`Aprovar o fechamento ${f.numero} de ${brl(med)}?`, { botao: 'Aprovar' })) return;
     try { const x = await api.rpc('manut_fech_decidir', { p_id: id, p_aprovar: aprovar, p_motivo: typeof motivo === 'string' ? motivo : null });
       aviso(!aprovar ? 'Devolvido.' : x.etapa ? `Aprovado. Segue para a ${MF_ETAPA[x.etapa]}.` : 'Aprovado. Pedido de compra gerado.'); navegar(); } catch (err) { falha(err); } };

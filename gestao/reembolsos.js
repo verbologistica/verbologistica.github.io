@@ -378,6 +378,18 @@ rota('/aprovacoes', async tela => {
   const meus = pend.filter(a => a.entidade === 'reembolso' && docs[a.entidade_id]?.status === 'aguardando_aprovacao' && docs[a.entidade_id].colaborador_id !== estado.usuario.id
                          && souAprovadorDe(a));
   const comp = await cartoesCotacao(pend);
+  // visão do administrador: itens na alçada de outras pessoas (decide só em emergência, sempre com justificativa) — Ana, 10/12/2026
+  const fora = tem('administrador') ? pend.filter(a => !souAprovadorDe(a) && (a.entidade !== 'reembolso' || (docs[a.entidade_id]?.status === 'aguardando_aprovacao' && docs[a.entidade_id].colaborador_id !== estado.usuario.id))
+      && (a.entidade !== 'adiantamento' || (adts[a.entidade_id]?.status === 'aguardando_aprovacao' && adts[a.entidade_id].colaborador_id !== estado.usuario.id))) : [];
+  const nomesU = fora.length ? porId(await api.listar('usuarios', 'select=id,nome').catch(() => [])) : {};
+  const quemAlc = a => [...(a.aprovadores || []), a.aprovador_id].filter(Boolean).map(u => nomesU[u]?.nome || '?').join(', ') || (a.perfil_aprovador ? 'perfil ' + a.perfil_aprovador : '—');
+  const rotFora = a => { if (a.entidade === 'reembolso') { const r = docs[a.entidade_id] || {}; return ['Reembolso ' + (r.numero || '') + ' · ' + nomeColab(r), '#/reembolsos/ver/' + a.entidade_id, [r.fornecedor_nome, r.descricao].filter(Boolean).join(' — ')]; }
+    if (a.entidade === 'adiantamento') { const x = adts[a.entidade_id] || {}; return ['Adiantamento ' + (x.numero || '') + ' · ' + (x.colab?.nome || x.colaborador_nome || ''), '#/adiantamentos/ver/' + a.entidade_id, x.motivo || '']; }
+    return [{ cotacao: 'Compra (cotação)', requisicao: 'Requisição', pagamento: 'Pagamento' }[a.entidade] || a.entidade, '', '']; };
+  const blocoFora = fora.length ? `<details class="cartao" id="ap-fora"><summary style="cursor:pointer"><b>Fora da minha alçada (${fora.length})</b> <span class="muted">· visão do administrador: decida só em emergência, sempre com justificativa</span></summary>
+    ${fora.map(a => { const [t, l, ds] = rotFora(a); return `<div data-fora="${a.id}" style="border-left:4px solid #F6C343;padding-left:10px;margin-top:12px"><div class="topo" style="margin:0"><b>${esc(t)}</b><b>${a.valor != null ? brl(a.valor) : ''}</b></div>
+      <div class="muted">Alçada de ${esc(quemAlc(a))}${a.regra ? ' · regra ' + esc(a.regra) : ''} · aguardando desde ${dataHoraBR(a.solicitado_em)}</div>${ds ? `<p style="margin:6px 0">${esc(ds)}</p>` : ''}
+      <div class="acoes" style="margin-top:6px">${l ? `<a class="btn peq" href="${l}">Abrir</a>` : ''}<button class="btn ok peq" data-fd="aprovado">Aprovar</button><button class="btn peq" data-fd="devolvido">Devolver</button><button class="btn perigo peq" data-fd="reprovado">Reprovar</button></div></div>`; }).join('')}</details>` : '';
   const auto = estado.usuario.autoaprovacao ? await api.rpc('minhas_autoaprovacoes').catch(() => []) : [];
   const ENT_AUTO = { reembolso: 'Reembolso', cotacao: 'Compra (cotação)', requisicao: 'Requisição', adiantamento: 'Adiantamento', pagamento: 'Pagamento' };
   const blocoAuto = auto.length ? `<div class="cartao auto-aprov"><h2>Meus lançamentos pendentes (${auto.length})</h2>
@@ -411,6 +423,7 @@ rota('/aprovacoes', async tela => {
           <a class="btn peq" href="#/adiantamentos/ver/${x.id}">Abrir</a></div>
       </div>`; }).join('')}
     ${!meus.length && !meusA.length && !comp.n && !auto.length ? '<div class="cartao vazio">Nada para aprovar agora. 🎉</div>' : ''}
+    ${blocoFora}
     ${outros > 0 && veTudo() ? `<p class="muted">${outros} item(ns) aguardam outros aprovadores (ou são lançamentos seus, que sobem para outra pessoa).</p>` : ''}`;
   $$('.anexos-de', tela).forEach(async el => { el.innerHTML = await htmlAnexos('reembolso', el.dataset.id); });
   $$('.cartao[data-ap]', tela).forEach(el => { if (!el.dataset.fTipo) el.dataset.fTipo = 'Compra'; });
@@ -426,6 +439,12 @@ rota('/aprovacoes', async tela => {
     const motivo = await confirmar(d === 'aprovado' ? 'Autoaprovar o seu próprio lançamento' : d === 'devolvido' ? 'Devolver para correção' : 'Reprovar', { comMotivo: true, botao: d === 'aprovado' ? 'Autoaprovar' : d === 'devolvido' ? 'Devolver' : 'Reprovar' });
     if (!motivo) return;
     await ocupado(b, async () => { try { await decidir(apId, d, motivo); aviso('Decisão registrada (autoaprovação).'); navegar(); } catch (err) { falha(err); } });
+  }));
+  $$('[data-fd]', tela).forEach(b => b.addEventListener('click', async () => {
+    const apId = b.closest('[data-fora]').dataset.fora, d = b.dataset.fd, rot = { aprovado: 'Aprovar', devolvido: 'Devolver', reprovado: 'Reprovar' }[d];
+    const m = await confirmar(rot + ' FORA da sua alçada. Justifique: fica registrado e o aprovador da alçada é avisado.', { comMotivo: true, botao: rot });
+    if (!m) return; const mot = m.motivo || m;
+    await ocupado(b, async () => { try { await decidir(apId, d, mot); aviso('Decisão registrada com justificativa.'); navegar(); } catch (err) { falha(err); } });
   }));
   const bSel = $('#aprovar-sel');
   const contar = () => { if (!bSel) return; const m = $$('.sel-ap:checked', tela); const n = m.length;
