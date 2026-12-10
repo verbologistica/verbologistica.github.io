@@ -194,6 +194,7 @@ async function formParceiro(tela, tabela, x = null) {
         <div class="largo"><div class="muted" style="margin-bottom:4px">Categorias</div><div class="chips">${P.categorias.map(c => { const extra = c === 'Outro' ? cats.filter(x => !P.categorias.includes(x)) : [];
           return `<label class="chip"><input type="checkbox" name="cat_${esc(c)}" ${cats.includes(c) || extra.length ? 'checked' : ''} ${extra.length ? `data-valor="${esc(extra.join(', '))}"` : ''}> ${esc(c)}</label>`; }).join('')}</div></div>
         ${tabela === 'fornecedores' ? `<div class="largo form" id="box-posto" style="padding:10px;border-left:4px solid var(--ouro);background:var(--cinza-claro);border-radius:8px">
+          <label class="check largo"><input type="checkbox" name="referencia_comercial" ${x?.referencia_comercial ? 'checked' : ''}> Usar como <b>referência comercial</b> da Verbo (aparece em Financeiro › Ficha cadastral e referências)</label>
           <label class="check largo"><input type="checkbox" name="app_motorista" ${x?.app_motorista === false ? '' : 'checked'}> Aparece na lista de postos do app dos motoristas</label>
           <label class="campo largo">Outros nomes do posto (separados por vírgula)<input name="apelidos" value="${esc((x?.apelidos || []).join(', '))}" placeholder="Como os motoristas chamam o posto. Ex.: Posto do Trevo, Bichim"></label>
           <p class="muted largo" style="margin:0">Os abastecimentos com esses nomes ficam ligados a este cadastro e entram na fatura e no fechamento deste posto.</p></div>` : ''}
@@ -316,6 +317,7 @@ async function formParceiro(tela, tabela, x = null) {
     if (receita) Object.assign(dados, { atividade_principal: receita.cnae_fiscal_descricao || null, dados_receita: receita, consultado_em: new Date().toISOString() });
     if (tabela === 'fornecedores') {
       dados.app_motorista = !!d.app_motorista;
+      dados.referencia_comercial = !!d.referencia_comercial;
       dados.apelidos = [...new Set((d.apelidos || '').split(',').map(t => t.trim()).filter(Boolean))];
       const pc = contasBanc.find(c => c.principal) || {};
       Object.assign(dados, { conta_padrao_id: d.conta_padrao_id || null, chave_pix: pc.pix_chave || null, banco: pc.banco || null, agencia: pc.agencia || null, conta: pc.conta || null,
