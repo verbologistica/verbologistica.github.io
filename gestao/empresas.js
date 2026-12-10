@@ -172,6 +172,8 @@ async function formEmpresa(tela, e = null) {
 const FICHA_CNPJ = 'Ficha cadastral do CNPJ';
 { const i = MENU.findIndex(m => m[1] === '#/financeiro/projecao');
   if (i >= 0 && !MENU.some(m => m[1] === '#/financeiro/ficha-cadastral')) MENU.splice(i + 1, 0, ['Ficha cadastral e referências', '#/financeiro/ficha-cadastral', [...P_FIN, 'comprador'], 'recibo', null, true]); }
+// todos os contatos cadastrados do fornecedor (o da referência primeiro), sem repetir
+const fichaContatos = f => ({ nomes: [...new Set([f.ref_contato, f.contato].filter(Boolean).map(x => x.trim()))], tels: [...new Set([f.ref_telefone, f.telefone, f.telefone2].filter(Boolean).map(t => fmtTel(t)))], mails: [...new Set([f.ref_email, f.email].filter(Boolean).map(m => m.trim().toLowerCase()))] });
 const fichaFaltas = (e, temFicha) => [!e.banco && 'banco', !e.agencia && 'agência', !e.conta && 'conta', !temFicha && 'ficha cadastral do CNPJ (anexo)'].filter(Boolean);
 async function fichaAnexoCnpj(empresaId) {
   return (await api.listar('anexos', `entidade=eq.empresa&entidade_id=eq.${empresaId}&cancelado_em=is.null&descricao=eq.${encodeURIComponent(FICHA_CNPJ)}&order=enviado_em.desc&select=id,caminho_arquivo,nome_original,tipo_mime,enviado_em`).catch(() => []));
@@ -180,7 +182,7 @@ rota('/financeiro/ficha-cadastral', async tela => {
   const es = await empresasL(true);
   if (!es.length) { tela.innerHTML = '<div class="cartao vazio">Cadastre o CNPJ em Cadastros › Dados da empresa.</div>'; return; }
   const [refs, todos] = await Promise.all([
-    api.listar('fornecedores', 'referencia_comercial=eq.true&ativo=eq.true&select=id,razao_social,nome_fantasia,documento,contato,telefone,email,cidade,uf,ref_contato,ref_telefone,ref_email,ref_cliente_desde,ref_obs&order=razao_social'),
+    api.listar('fornecedores', 'referencia_comercial=eq.true&ativo=eq.true&select=id,razao_social,nome_fantasia,documento,contato,telefone,telefone2,email,cidade,uf,ref_contato,ref_telefone,ref_email,ref_cliente_desde,ref_obs&order=razao_social'),
     fornecedores(true).catch(() => [])]);
   const fichas = {}; for (const e of es) fichas[e.id] = await fichaAnexoCnpj(e.id);
   const ed = tem('administrador', 'financeiro', 'comprador');
@@ -191,10 +193,10 @@ rota('/financeiro/ficha-cadastral', async tela => {
       <label class="campo largo">Para qual fornecedor (opcional, sai como "A/C" no PDF)<select id="fc-dest"><option value="">—</option>${todos.filter(f => f.ativo).map(f => `<option value="${f.id}">${esc(nomeForn(f))}</option>`).join('')}</select></label></div>
       <div id="fc-aviso" style="margin-top:8px"></div></div>
     <div class="cartao"><div class="topo" style="margin:0 0 8px"><h2 style="margin:0">Referências comerciais (${refs.length})</h2><span class="muted">Marque as que vão no PDF (o padrão é pedir 4)</span></div>
-      ${refs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th></th><th>Fornecedor</th><th>CNPJ</th><th>Contato para referência</th><th>Telefone</th><th>E-mail</th><th>Cliente desde</th><th></th></tr></thead><tbody>
+      ${refs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th></th><th>Fornecedor</th><th>CNPJ</th><th>Contatos</th><th>Telefones</th><th>E-mails</th><th></th></tr></thead><tbody>
         ${refs.map((f, k) => `<tr><td><input type="checkbox" class="fc-sel" value="${f.id}" ${k < 4 ? 'checked' : ''}></td><td data-r="Fornecedor"><b>${esc(rotF(f))}</b>${f.cidade ? `<div class="muted">${esc(f.cidade + (f.uf ? '/' + f.uf : ''))}</div>` : ''}</td>
-          <td data-r="CNPJ">${f.documento ? esc(mascaraDoc(f.documento)) : '—'}</td><td data-r="Contato">${esc(f.ref_contato || f.contato || '—')}</td><td data-r="Telefone">${esc(fmtTel(f.ref_telefone || f.telefone || '') || '—')}</td>
-          <td data-r="E-mail">${esc(f.ref_email || f.email || '—')}</td><td data-r="Cliente desde">${f.ref_cliente_desde ? dataBR(f.ref_cliente_desde) : '—'}</td>
+          <td data-r="CNPJ">${f.documento ? esc(mascaraDoc(f.documento)) : '—'}</td><td data-r="Contatos">${fichaContatos(f).nomes.map(esc).join('<br>') || '—'}</td><td data-r="Telefones">${fichaContatos(f).tels.map(esc).join('<br>') || '—'}</td>
+          <td data-r="E-mails">${fichaContatos(f).mails.map(esc).join('<br>') || '—'}</td>
           <td>${ed ? `<button type="button" class="btn peq" data-fc-ed="${f.id}">Editar contato</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
         : '<div class="vazio">Nenhum fornecedor marcado como referência comercial. No cadastro do fornecedor, marque “Usar como referência comercial da Verbo”.</div>'}
       <div class="acoes" style="margin-top:12px"><button type="button" class="btn prim" id="fc-pdf">⬇ PDF da ficha cadastral</button></div></div>`;
@@ -207,11 +209,10 @@ rota('/financeiro/ficha-cadastral', async tela => {
       <label class="campo largo">Nome do contato<input name="c" value="${esc(f.ref_contato || f.contato || '')}"></label>
       <label class="campo">Telefone<input name="t" value="${esc(fmtTel(f.ref_telefone || f.telefone || '') || '')}"></label>
       <label class="campo">E-mail<input name="m" type="email" value="${esc(f.ref_email || f.email || '')}"></label>
-      <label class="campo">Cliente desde<input name="d" type="date" value="${f.ref_cliente_desde || ''}"></label>
       <label class="campo largo">Observação (sai no PDF)<input name="o" value="${esc(f.ref_obs || '')}" placeholder="Ex.: fornece peças desde 2025, pagamento sempre em dia"></label></div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`);
     if (!r) return;
-    try { await api.alterar('fornecedores', `id=eq.${f.id}`, { ref_contato: r.c || null, ref_telefone: soDigitos(r.t) || null, ref_email: r.m || null, ref_cliente_desde: r.d || null, ref_obs: r.o || null }); navegar(); } catch (err) { falha(err); } });
+    try { await api.alterar('fornecedores', `id=eq.${f.id}`, { ref_contato: r.c || null, ref_telefone: soDigitos(r.t) || null, ref_email: r.m || null, ref_obs: r.o || null }); navegar(); } catch (err) { falha(err); } });
   $('#fc-pdf').onclick = ev => ocupado(ev.target, async () => {
     const e = es.find(x => x.id === $('#fc-emp').value), falta = fichaFaltas(e, fichas[e.id].length);
     if (falta.length) return aviso('Complete os dados da empresa antes: ' + falta.join(', ') + '.', true);
@@ -228,7 +229,7 @@ async function pdfFichaCadastral(E, refs, dest, anxCnpj) {
   const IMG = await imagensTimbrado(false);
   const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, TOPO = 40, BASE = 268, W = MR - ML;
   const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [215, 219, 222], fundo: [244, 247, 246] };
-  const feitas = new Set(), moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, E, IMG); } };
+  const feitas = new Set(), moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, { ...E, email: null, telefone: null }, IMG); } };
   let y = 44; const precisa = h => { if (y + h > BASE) { doc.addPage(); moldura(); y = TOPO + 4; } };
   const T = (txt, sz = 10, cor = C.texto, b = 'bold', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(txt, x, y); };
   const sec = t => { precisa(16); y += 1; doc.setFillColor(...C.verde); doc.rect(ML, y - 3.9, 1.2, 4.8, 'F'); T(t, 11, C.verde, 'bold', ML + 4.5); y += 6.5; };
@@ -238,7 +239,7 @@ async function pdfFichaCadastral(E, refs, dest, anxCnpj) {
   moldura();
   T('Ficha cadastral', 16); y += 5;
   T(`${E.razao_social}${E.cnpj ? ' · CNPJ ' + fmtCNPJ(E.cnpj) : ''}`, 10, C.cinza, 'normal'); y += 5;
-  if (dest) { T(`A/C: ${nomeForn(dest)}${dest.documento ? ' · ' + mascaraDoc(dest.documento) : ''}`, 9, C.cinza, 'normal'); y += 5; }
+  if (dest) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.cinza); const l = doc.splitTextToSize('A/C: ' + nomeForn(dest), W); doc.text(l, ML, y); y += l.length * 4.2 + 1; }
   T(`Emitida em ${new Date().toLocaleDateString('pt-BR')}`, 8.5, C.cinza, 'normal'); y += 6;
   sec('Dados da empresa');
   kv([['Razão social', E.razao_social], ['Nome fantasia', E.nome_fantasia], ['CNPJ', E.cnpj && fmtCNPJ(E.cnpj)], ['Inscrição estadual', E.inscricao_estadual || 'Isento / não informado'],
@@ -249,9 +250,9 @@ async function pdfFichaCadastral(E, refs, dest, anxCnpj) {
   sec('Dados bancários');
   kv([['Titular', E.razao_social], ['CNPJ', E.cnpj && fmtCNPJ(E.cnpj)], ['Banco', E.banco], ['Agência', E.agencia], ['Conta', E.conta + (E.tipo_conta ? ' (' + E.tipo_conta + ')' : '')], ['Chave PIX', E.chave_pix]]);
   sec(`Referências comerciais (${refs.length})`);
-  tab(['Empresa', 'CNPJ', 'Contato', 'Telefone', 'E-mail', 'Cliente desde'], refs.map(f => [(f.nome_fantasia ? f.nome_fantasia + '\n' : '') + f.razao_social + (f.cidade ? '\n' + f.cidade + (f.uf ? '/' + f.uf : '') : '') + (f.ref_obs ? '\nObs.: ' + f.ref_obs : ''),
-    f.documento ? mascaraDoc(f.documento) : '—', f.ref_contato || f.contato || '—', fmtTel(f.ref_telefone || f.telefone || '') || '—', f.ref_email || f.email || '—', f.ref_cliente_desde ? dataBR(f.ref_cliente_desde) : '—']),
-    { styles: { fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.5 }, columnStyles: { 1: { cellWidth: 30 }, 3: { cellWidth: 26 }, 5: { cellWidth: 20 } } });
+  tab(['Empresa', 'CNPJ', 'Contatos', 'Telefones', 'E-mails'], refs.map(f => { const c = fichaContatos(f); return [(f.nome_fantasia ? f.nome_fantasia + '\n' : '') + f.razao_social + (f.cidade ? '\n' + f.cidade + (f.uf ? '/' + f.uf : '') : '') + (f.ref_obs ? '\nObs.: ' + f.ref_obs : ''),
+    f.documento ? mascaraDoc(f.documento) : '—', c.nomes.join('\n') || '—', c.tels.join('\n') || '—', c.mails.join('\n') || '—']; }),
+    { styles: { fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.5 }, columnStyles: { 0: { cellWidth: 52 }, 1: { cellWidth: 30 }, 3: { cellWidth: 27 } } });
   T(`Anexo: ${FICHA_CNPJ} (${anxCnpj.nome_original || 'arquivo'})`, 8.5, C.cinza, 'normal'); y += 5;
   const ehImg = /^image\//.test(anxCnpj.tipo_mime || '') || /\.(jpe?g|png|webp)$/i.test(anxCnpj.nome_original || ''), ehPdf = /pdf/.test(anxCnpj.tipo_mime || '') || /\.pdf$/i.test(anxCnpj.nome_original || '');
   if (ehImg) { try { const url = await new Promise((ok, er) => { blobAnexo(anxCnpj).then(b => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); }, er); });
