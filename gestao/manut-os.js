@@ -203,6 +203,8 @@ rota('/manut/os/ver/:id', async (tela, id) => {
   const C = Object.fromEntries(comps.map(c => [c.codigo, c])), U = Object.fromEntries(unis.map(u => [u.id, u])), CO = Object.fromEntries(cs.map(c => [c.id, c]));
   const afet = (o.unidades?.length ? o.unidades : unis.filter(u => u.ativo).map(u => u.id)).map(k => U[k]).filter(Boolean);
   const temAnx = d => anx.some(a => a.descricao === d);
+  // quem abriu a OS: colaborador do app do mecânico ou o usuário do sistema (Ana, 10/12/2026)
+  o._aberta_por = moColab(CO[o.aberta_por_colaborador]) || (o.criado_por ? (await api.listar('usuarios', `id=eq.${o.criado_por}&select=nome`).catch(() => []))[0]?.nome : '') || '';
   const pneuTxt = p => !p ? '<span class="tag amarelo">dados do pneu pendentes</span>' : `Retirado: fogo ${esc(p.fogo_ret || 'sem nº (' + (p.fogo_ret_just || '?') + ')')} · sulco ${esc(p.sulco_ret ? p.sulco_ret + ' mm' : 'sem info (' + (p.sulco_ret_just || '?') + ')')}<br>Aplicado: fogo ${esc(p.fogo_apl || 'sem nº (' + (p.fogo_apl_just || '?') + ')')} · sulco ${esc(p.sulco_apl ? p.sulco_apl + ' mm' : 'sem info (' + (p.sulco_apl_just || '?') + ')')} · ${p.estado_apl === 'reformado' ? 'reformado · ' + esc(p.recapagem || '?') + 'ª recapagem' : esc(p.estado_apl || '?')}`;
   const pecasDe = sid => its.filter(i => i.servico_id === sid);
   tela.innerHTML = `
@@ -214,7 +216,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     ${o.validacao === 'devolvida' && aberta ? `<div class="cartao" style="border-left:5px solid #C62828"><b>Devolvida pela analista:</b> ${esc(o.devolucao_motivo || '')}</div>` : ''}
     ${o.previsao_liberacao && aberta && new Date(o.previsao_liberacao) < new Date() ? `<div class="cartao mo-pisca" style="font-weight:700">⏰ Previsão de liberação vencida (${dataHoraBR(o.previsao_liberacao)}). Libere o equipamento ou repactue o prazo com justificativa.</div>` : ''}
     <div class="cartao"><div class="form">
-      ${[['Abertura', dataHoraBR(o.aberta_em || o.criado_em)], ['Previsão de liberação', o.previsao_liberacao ? dataHoraBR(o.previsao_liberacao) + ' ' + moPrazo(o) : '—'], ['Liberação', o.liberado_em ? dataHoraBR(o.liberado_em) : '—'],
+      ${[['Abertura', dataHoraBR(o.aberta_em || o.criado_em)], ['Aberta por', esc(o._aberta_por || '—') + (o.origem === 'app' ? ' <span class="muted">(app do mecânico)</span>' : '')], ['Previsão de liberação', o.previsao_liberacao ? dataHoraBR(o.previsao_liberacao) + ' ' + moPrazo(o) : '—'], ['Liberação', o.liberado_em ? dataHoraBR(o.liberado_em) : '—'],
         ['Tempo parado', moDur(o.aberta_em || o.criado_em, o.liberado_em || (aberta ? new Date().toISOString() : o.concluida_em))],
         ...(cl !== 'reboque' ? [['Km entrada / saída', [o.km_entrada != null && kmBR(o.km_entrada), o.km_saida != null && kmBR(o.km_saida)].filter(Boolean).join(' → ') || '—']] : []),
         ...(o.atendimento === 'sos' ? [['Km do SOS', o.km_sos_inicial != null ? `${kmBR(o.km_sos_inicial)} → ${o.km_sos_final != null ? kmBR(o.km_sos_final) : '?'}` : 'pendente']] : []),
@@ -566,8 +568,8 @@ async function moPdf(o, D) {
     ['Situação', (ST_OS[o.status] || [o.status])[0], true], ['Validação', o.validacao ? MO_VAL[o.validacao][0] : ''], ['Oficina', o.oficina === 'externa' ? 'Terceiro' : 'Equipe própria'],
     ['Prioridade', PRIOR_OS[o.prioridade]?.[0] || '']]);
   if (D.afet.length) cartoes(D.afet.map(u => [u.descricao_composicao || 'Unidade', (u.codigo_frota ? u.codigo_frota + ' · ' : '') + (u.placa || '')]));
-  tab(['Abertura', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? ['Km SOS'] : [])],
-    [[dataHoraBR(o.aberta_em || o.criado_em), dataHoraBR(o.previsao_liberacao) || '—', dataHoraBR(o.liberado_em) || '—', moDur(o.aberta_em || o.criado_em, o.liberado_em),
+  tab(['Abertura', 'Aberta por', 'Previsão de liberação', 'Liberação', 'Tempo parado', ...(D.cl !== 'reboque' ? ['Km entrada → saída'] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? ['Km SOS'] : [])],
+    [[dataHoraBR(o.aberta_em || o.criado_em), (o._aberta_por || '—') + (o.origem === 'app' ? ' (app do mecânico)' : ''), dataHoraBR(o.previsao_liberacao) || '—', dataHoraBR(o.liberado_em) || '—', moDur(o.aberta_em || o.criado_em, o.liberado_em),
       ...(D.cl !== 'reboque' ? [`${o.km_entrada ?? '—'} → ${o.km_saida ?? '—'}`] : []), ...(o.atendimento === 'sos' && D.cl !== 'reboque' ? [`${o.km_sos_inicial ?? '—'} → ${o.km_sos_final ?? '—'}`] : [])]], { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
   sec('Relato');
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...C.texto); const rl = doc.splitTextToSize(o.problema || '—', W); precisa(rl.length * 4 + 4); doc.text(rl, ML, y); y += rl.length * 4 + 4;
