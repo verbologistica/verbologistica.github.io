@@ -238,7 +238,7 @@ rota('/reembolsos/ver/:id', async (tela, id) => {
   tela.innerHTML = `
     <div class="topo"><div><h1>${{ fundo_fixo: 'Despesa do Fundo Fixo', adiantamento: 'Despesa da prestação de contas' }[r.forma_custeio] || 'Reembolso'} ${esc(r.numero)}</h1><p class="sub">${tag(r.status)} · lançado em ${dataHoraBR(r.criado_em)}${r.origem === 'legado_claude' ? ' · <span class="tag">Sistema anterior</span>' : ''}${r.acerto_adiantamento_id ? ` · <a href="#/adiantamentos/ver/${r.acerto_adiantamento_id}">saldo do acerto de adiantamento</a>` : ''}</p></div>
       <div class="acoes">
-        ${dono && ['devolvido', 'aguardando_aprovacao'].includes(r.status) ? `<a class="btn" href="#/reembolsos/editar/${r.id}">Corrigir</a>` : ''}
+        ${(dono || r.criado_por === estado.usuario.id || editaFin()) && ['devolvido', 'aguardando_aprovacao'].includes(r.status) ? `<a class="btn prim" href="#/reembolsos/editar/${r.id}">${r.status === 'devolvido' ? 'Corrigir e reenviar para aprovação' : 'Corrigir'}</a>` : ''}
         ${editaFin() && custeioMutavel(r) ? '<button class="btn" id="custeio">Alterar forma de custeio</button>' : ''}
         ${editaFin() && r.status === 'cancelado' ? '<button class="btn" id="reativar">Reativar lançamento</button>' : ''}
         ${editaFin() && r.titulo_id && ['pago', 'em_pagamento'].includes(r.status) ? `<a class="btn" href="#/financeiro/pagar/ver/${r.titulo_id}" title="Para estornar ou cancelar o pagamento">Ver pagamento</a>` : ''}
