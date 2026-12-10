@@ -74,26 +74,33 @@ async function torreChecar() {
   if (!estado.usuario || !tem('administrador', 'operacao')) return;
   try { _torreP = await torrePendencias(); } catch (e) { return; }
   let el = document.getElementById('torre-alerta');
-  if (!_torreP.todos) { el?.remove(); return; }
+  if (!_torreP.todos) { el?.remove(); torrePos(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'torre-alerta'; document.body.append(el);
-    document.head.insertAdjacentHTML('beforeend', `<style>#torre-alerta{position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;flex-direction:column;box-shadow:0 -4px 14px rgba(0,0,0,.25)}
-      #torre-alerta .tf{padding:8px 16px;font-weight:700;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;animation:1s steps(1) infinite}
+    document.head.insertAdjacentHTML('beforeend', `<style>#torre-alerta{position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;background:#252E35;box-shadow:0 -4px 14px rgba(0,0,0,.25)}
+      #torre-alerta .tf{padding:4px 10px;border-radius:8px;font-weight:700;font-size:13px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;animation:1s steps(1) infinite}
       #torre-alerta .tf-sa{animation-name:tfVerde}#torre-alerta .tf-tl{animation-name:tfRoxo}#torre-alerta .tf-jo{animation-name:moPisca}
       @keyframes tfVerde{0%,100%{background:#1B7F3B;color:#fff}50%{background:#F6C343;color:#1F1606}}
       @keyframes tfRoxo{0%,100%{background:#5B2A86;color:#fff}50%{background:#F6C343;color:#1F1606}}
-      #torre-alerta a{color:inherit;background:rgba(0,0,0,.18);border:1px solid currentColor;border-radius:8px;padding:3px 10px;text-decoration:none}
-      #torre-alerta button{margin-left:auto;background:rgba(0,0,0,.18);color:inherit;border:1px solid currentColor;border-radius:8px;padding:3px 10px;font-weight:700;cursor:pointer}</style>`); }
+      #torre-alerta a{color:inherit;background:rgba(0,0,0,.18);border:1px solid currentColor;border-radius:6px;padding:1px 8px;text-decoration:none;font-size:12px}
+      #torre-alerta button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:1px 8px;font-weight:600;font-size:12px;cursor:pointer}</style>`); }
   const { saP, jor, seg, segV } = _torreP;
-  const faixa = (cls, txt, href, extra = '') => `<div class="tf ${cls}"><span>${txt}</span><a href="${href}">Ver e justificar</a>${extra}</div>`;
+  const faixa = (cls, txt, href, extra = '') => `<div class="tf ${cls}"><span>${txt}</span><a href="${href}">Ver</a>${extra}</div>`;
   el.innerHTML = [
-    seg.length && faixa('tf-tl', `🚨 Telemetria: ${seg.length} alerta(s) do Creare sem tratativa da torre${segV.length ? ` (${segV.length} validado(s) pelo Creare)` : ''}${seg.length > segV.length ? ` · ${seg.length - segV.length} sem tratativa do Creare` : ''}`, '#/operacao/seguranca/tratativas'),
-    jor.length && faixa('tf-jo', `⚠ ${jor.length} jornada(s) acima de 12h sem justificativa`, '#/operacao/pendencias'),
-    saP.length && faixa('tf-sa', `⏱ ${saP.length} tempo(s) sem apontamento sem justificativa`, '#/operacao/pendencias')].filter(Boolean).join('')
-    + `<div class="tf" style="background:#252E35;color:#fff;animation:none;padding:4px 16px;font-weight:600;font-size:13px"><span>${_torreP.total ? 'Os painéis só podem ser exportados depois das justificativas.' : 'Alerta sem tratativa do Creare não bloqueia a exportação.'}</span><button type="button" id="torre-mudo">${torreMudoTxt()}</button></div>`;
+    seg.length && faixa('tf-tl', `🚨 Telemetria: ${seg.length} alerta(s) sem tratativa${segV.length ? ` (${segV.length} validado(s) pelo Creare)` : ''}`, '#/operacao/seguranca/tratativas'),
+    jor.length && faixa('tf-jo', `⚠ ${jor.length} jornada(s) acima de 12h`, '#/operacao/pendencias'),
+    saP.length && faixa('tf-sa', `⏱ ${saP.length} tempo(s) sem apontamento`, '#/operacao/pendencias')].filter(Boolean).join('')
+    + `<span style="color:#fff;font-size:12px;margin-left:auto" title="${_torreP.total ? 'Os painéis só podem ser exportados depois das justificativas.' : 'Alerta sem tratativa do Creare não bloqueia a exportação.'}">${_torreP.total ? '🔒 exportação bloqueada' : ''}</span><button type="button" id="torre-mudo">${torreMudoTxt()}</button>`;
+  torrePos();
   $('#torre-mudo').onclick = ev => { ev.preventDefault(); ev.stopPropagation(); _torreMudo = torreSomOk() ? Date.now() + 10 * 6e4 : 0;
     try { localStorage.setItem('vg-torre-mudo', String(_torreMudo)); } catch (e) { } $('#torre-mudo').textContent = torreMudoTxt(); };
   if (torreSomOk()) { if (seg.length) torreSirene(); else if (typeof moBip === 'function') moBip(); }
 }
+// a faixa fica só sobre a área de conteúdo (não cobre o menu) e o conteúdo ganha espaço embaixo para nada ficar escondido
+function torrePos() { const el = document.getElementById('torre-alerta'), m = document.querySelector('main.conteudo'), nav = document.querySelector('nav.lateral');
+  if (!el) { if (m) m.style.paddingBottom = ''; if (nav) nav.style.paddingBottom = ''; return; }
+  if (m) el.style.left = Math.max(0, Math.round(m.getBoundingClientRect().left)) + 'px';
+  const h = el.offsetHeight + 16; if (m) m.style.paddingBottom = h + 'px'; }
+window.addEventListener('resize', torrePos); window.addEventListener('hashchange', () => setTimeout(torrePos, 80));
 setInterval(torreChecar, 60000); setTimeout(torreChecar, 9000);
 
 // ---------- tratativa da torre nos alertas de segurança validados pelo Creare (com evidência em anexo) ----------
