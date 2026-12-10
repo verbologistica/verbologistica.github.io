@@ -252,7 +252,7 @@ async function pdfFichaCadastral(E, refs, dest, anxCnpj) {
   sec(`Referências comerciais (${refs.length})`);
   tab(['Empresa', 'CNPJ', 'Contatos', 'Telefones', 'E-mails'], refs.map(f => { const c = fichaContatos(f); return [(f.nome_fantasia ? f.nome_fantasia + '\n' : '') + f.razao_social + (f.cidade ? '\n' + f.cidade + (f.uf ? '/' + f.uf : '') : '') + (f.ref_obs ? '\nObs.: ' + f.ref_obs : ''),
     f.documento ? mascaraDoc(f.documento) : '—', c.nomes.join('\n') || '—', c.tels.join('\n') || '—', c.mails.join('\n') || '—']; }),
-    { styles: { fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.5 }, columnStyles: { 0: { cellWidth: 52 }, 1: { cellWidth: 30 }, 3: { cellWidth: 27 } } });
+    { styles: { fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.5 }, columnStyles: { 0: { cellWidth: 46 }, 1: { cellWidth: 29 }, 2: { cellWidth: 30 }, 3: { cellWidth: 27 } } });
   T(`Anexo: ${FICHA_CNPJ} (${anxCnpj.nome_original || 'arquivo'})`, 8.5, C.cinza, 'normal'); y += 5;
   const ehImg = /^image\//.test(anxCnpj.tipo_mime || '') || /\.(jpe?g|png|webp)$/i.test(anxCnpj.nome_original || ''), ehPdf = /pdf/.test(anxCnpj.tipo_mime || '') || /\.pdf$/i.test(anxCnpj.nome_original || '');
   if (ehImg) { try { const url = await new Promise((ok, er) => { blobAnexo(anxCnpj).then(b => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); }, er); });
