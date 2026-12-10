@@ -300,7 +300,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
       <label class="campo">Valor total (R$)<input name="valor" inputmode="decimal" required value="${p.valor_total ? Number(p.valor_total).toFixed(2).replace('.', ',') : ''}"></label>
       <label class="campo">Prazo de entrega (dias)<input name="prazo" inputmode="numeric" value="${p.prazo_entrega_dias ?? ''}"></label>
       <label class="campo">Condição de pagamento<select name="cond"><option value="">Selecione…</option>${[...new Set([...CONDICOES_PAG, ...(p.condicao_pagamento ? [p.condicao_pagamento] : [])])].map(t => `<option ${t === p.condicao_pagamento ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__outra">Outra…</option></select></label>
-      <label class="campo" id="cond-outra" hidden>Qual condição?<input name="cond_outra" placeholder="Ex.: Boleto 30/45/60 dias"></label>
+      <label class="campo" id="cond-outra" hidden>Digite a condição principal (Outra…)<input name="cond_outra" placeholder="Ex.: Boleto 10/28 dias"></label>
       <label class="campo largo">Outras condições negociadas (uma por linha)<textarea name="cond_alt" rows="2" placeholder="Ex.: Boleto 10/28 dias">${esc((p.condicoes_alternativas || []).join('\n'))}</textarea><span class="muted" style="font-size:12px">A primeira (acima) é a principal, usada no pedido. As outras ficam registradas na cotação e no PDF.</span></label>
       <label class="campo">Validade da proposta<input type="date" name="validade" value="${p.validade || ''}"></label>
       <label class="campo largo">O que está incluso (marca, modelo, frete)<input name="itens" value="${esc(p.itens_descricao || '')}"></label>
@@ -323,7 +323,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
       const [nf] = await api.inserir('fornecedores', { razao_social: d.nf_nome, documento: soDigitos(d.nf_doc) || null, telefone: soDigitos(d.nf_tel) || null, email: d.nf_email || null });
       forn = nf.id; await fornecedores(true);
     }
-    const dados = { fornecedor_id: forn, valor_total: num(d.valor), prazo_entrega_dias: d.prazo ? parseInt(d.prazo, 10) : null, condicao_pagamento: (d.cond === '__outra' ? d.cond_outra : d.cond) || null, condicoes_alternativas: (d.cond_alt || '').split(/\n+/).map(x => x.trim()).filter(Boolean).length ? (d.cond_alt || '').split(/\n+/).map(x => x.trim()).filter(Boolean) : null,
+    const dados = { fornecedor_id: forn, valor_total: num(d.valor), prazo_entrega_dias: d.prazo ? parseInt(d.prazo, 10) : null, condicao_pagamento: (d.cond === '__outra' ? d.cond_outra : d.cond) || d.cond_outra || null, condicoes_alternativas: (alt => alt.length ? alt : null)([...new Set([...(d.cond !== '__outra' && d.cond && d.cond_outra ? [d.cond_outra.trim()] : []), ...(d.cond_alt || '').split(/\n+/).map(x => x.trim())].filter(x => x && x !== ((d.cond === '__outra' ? d.cond_outra : d.cond) || '').trim()))]),
                     validade: d.validade || null, itens_descricao: d.itens || null, observacao: d.obs || null };
     let pid = p.id;
     if (pid) await api.alterar('cotacao_propostas', `id=eq.${pid}`, dados);
