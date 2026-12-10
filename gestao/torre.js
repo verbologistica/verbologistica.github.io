@@ -37,6 +37,7 @@ const TORRE_SEG_ACOES = ['Contato com o motorista e orientação', 'Motorista pa
 const TORRE_SEG_TIPO = { velocidade: 'Excesso de velocidade', conducao_continua: 'Condução sem pausa', motor_ligado: 'Parado com motor ligado' };
 const TORRE_DESDE = new Date('2026-11-28T00:00:00-03:00').toISOString();   // alertas e bloqueio valem de 28/11/2026 em diante
 if (!document.getElementById('tf-css')) document.head.insertAdjacentHTML('beforeend', '<style id="tf-css">@keyframes tfVerde{0%,100%{background:#1B7F3B;color:#fff}50%{background:#F6C343;color:#1F1606}}@keyframes tfRoxo{0%,100%{background:#5B2A86;color:#fff}50%{background:#F6C343;color:#1F1606}}</style>');
+const TORRE_TELE_DESDE = new Date('2026-12-10T00:00:00-03:00').toISOString();   // alerta da telemetria conta a partir de 10/12/2026 (Ana); antes disso só histórico
 const torreValidado = e => /^v[aá]lido/i.test(e.acao || '');
 // sirene curta de SOS para alerta da telemetria (Ana, 10/12/2026)
 function torreSirene() { try { if (typeof _moAudio === 'undefined' || !_moAudio) return; const a = _moAudio; a.resume?.(); const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
@@ -59,7 +60,7 @@ async function torrePendencias() {
     torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())]);
   const saP = (sa || []).filter(x => x.exige !== false && ['em_aberto', 'pendente'].includes(x.situacao));
   const jor = jd ? jcPendentes(jd.js, jd.trats) : [];
-  const seg = sg.ev.filter(e => !sg.tr.some(t => t.evento_id === e.id)), segV = seg.filter(torreValidado);
+  const seg = sg.ev.filter(e => e.inicio >= TORRE_TELE_DESDE && !sg.tr.some(t => t.evento_id === e.id)), segV = seg.filter(torreValidado);
   // bloqueio da exportação: tempo sem apontamento, jornada e alerta validado pelo Creare; o alerta sem tratativa do Creare avisa mas não bloqueia
   return { saP, jor, seg, segV, total: saP.length + jor.length + segV.length, todos: saP.length + jor.length + seg.length, em: Date.now() };
 }
@@ -138,7 +139,7 @@ rota('/operacao/seguranca/tratativas', async tela => {
 if (ROTAS['/operacao/seguranca']) {
   const baseSeg = ROTAS['/operacao/seguranca'];
   rota('/operacao/seguranca', async tela => { await baseSeg(tela);
-    const p = (await torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())); const n = p.ev.filter(e => !p.tr.some(t => t.evento_id === e.id)).length;
+    const p = (await torreSegPendentes(new Date(Date.now() - TORRE_SEG_DIAS * 864e5).toISOString())); const n = p.ev.filter(e => e.inicio >= TORRE_TELE_DESDE && !p.tr.some(t => t.evento_id === e.id)).length;
     const alvo = tela.querySelector('.pl-hub') || tela.querySelector('form');
     // só aparece quando há pendência de 28/11 em diante; sem pendência, fica só o atalho para o histórico
     alvo?.insertAdjacentHTML('afterend', n ? `<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;font-weight:700;display:flex;gap:12px;align-items:center;flex-wrap:wrap;animation:tfRoxo 1s steps(1) inf;color:#fffinite">
