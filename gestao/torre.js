@@ -64,7 +64,8 @@ async function torrePendencias() {
   // bloqueio da exportação: tempo sem apontamento, jornada e alerta validado pelo Creare; o alerta sem tratativa do Creare avisa mas não bloqueia
   return { saP, jor, seg, segV, total: saP.length + jor.length + segV.length, todos: saP.length + jor.length + seg.length, em: Date.now() };
 }
-let _torreP = null, _torreMudo = 0;
+let _torreP = null, _torreMudo = 0, _torreResp = null;
+if (!document.getElementById('tf-css2')) document.head.insertAdjacentHTML('beforeend', '<style id="tf-css2">#torre-alerta.discreto{left:auto!important;right:12px;bottom:12px;border-radius:999px;padding:4px 6px;background:#5B2A86;box-shadow:0 2px 8px rgba(0,0,0,.25)}#torre-alerta.discreto a{border:none;background:none;font-weight:600}</style>');
 // pausar som 10 min (Ana, 01/12/2026): guardado neste navegador, vale para todos os alertas da operação; o aviso continua na tela
 try { _torreMudo = Number(localStorage.getItem('vg-torre-mudo')) || 0; } catch (e) { }
 function torreSomOk() { return Date.now() >= _torreMudo; }
@@ -84,6 +85,11 @@ async function torreChecar() {
       #torre-alerta a{color:inherit;background:rgba(0,0,0,.18);border:1px solid currentColor;border-radius:6px;padding:1px 8px;text-decoration:none;font-size:12px}
       #torre-alerta button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:1px 8px;font-weight:600;font-size:12px;cursor:pointer}</style>`); }
   const { saP, jor, seg, segV } = _torreP;
+  // só quem é responsável pela tratativa (configuração "torre_responsaveis") vê a faixa piscando e ouve o som; os demais com acesso veem um selo discreto (Ana, 10/12/2026)
+  if (_torreResp === null) { try { _torreResp = await api.rpc('torre_sou_responsavel'); } catch (e) { _torreResp = true; } }
+  if (!_torreResp) { el.className = 'discreto'; el.style.left = '';
+    el.innerHTML = `<a href="#/operacao/pendencias" title="Pendências da torre. Você tem acesso, mas não é responsável pela tratativa.">🛰 Torre: ${seg.length + jor.length + saP.length} pendência(s)</a>`; torrePos(); return; }
+  el.className = '';
   const faixa = (cls, txt, href, extra = '') => `<div class="tf ${cls}"><span>${txt}</span><a href="${href}">Ver</a>${extra}</div>`;
   el.innerHTML = [
     seg.length && faixa('tf-tl', `🚨 Telemetria: ${seg.length} alerta(s) sem tratativa${segV.length ? ` (${segV.length} validado(s) pelo Creare)` : ''}`, '#/operacao/seguranca/tratativas'),
@@ -97,7 +103,7 @@ async function torreChecar() {
 }
 // a faixa fica só sobre a área de conteúdo (não cobre o menu) e o conteúdo ganha espaço embaixo para nada ficar escondido
 function torrePos() { const el = document.getElementById('torre-alerta'), m = document.querySelector('main.conteudo'), nav = document.querySelector('nav.lateral');
-  if (!el) { if (m) m.style.paddingBottom = ''; if (nav) nav.style.paddingBottom = ''; return; }
+  if (!el || el.classList.contains('discreto')) { if (m) m.style.paddingBottom = ''; if (nav) nav.style.paddingBottom = ''; return; }
   if (m) el.style.left = Math.max(0, Math.round(m.getBoundingClientRect().left)) + 'px';
   const h = el.offsetHeight + 16; if (m) m.style.paddingBottom = h + 'px'; }
 window.addEventListener('resize', torrePos); window.addEventListener('hashchange', () => setTimeout(torrePos, 80));
