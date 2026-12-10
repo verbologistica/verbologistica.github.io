@@ -84,7 +84,7 @@ rota('/manut/os', async tela => {
   const fornsOS = [...new Map(todasOS.filter(x => x.fornecedor_id).map(x => [x.fornecedor_id, x.forn?.nome_fantasia || x.forn?.razao_social || ''])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
   const atr = os.filter(o => o.previsao_liberacao && !['concluida', 'cancelada'].includes(o.status) && new Date(o.previsao_liberacao) < new Date()).length;
   tela.innerHTML = `
-    <div class="topo"><div><h1>Ordens de serviço</h1><p class="sub">${os.length} OS${atr ? ` · <b style="color:#C62828">${atr} atrasada(s)</b>` : ''}</p></div><div class="acoes"><button type="button" class="btn" id="mo-app">📲 App do mecânico</button>${editaManut() ? '<a class="btn prim" href="#/manut/os/nova">+ Nova OS</a>' : ''}</div></div>
+    <div class="topo"><div><h1>Ordens de serviço</h1><p class="sub">${os.length} OS${atr ? ` · <b style="color:#C62828">${atr} atrasada(s)</b>` : ''}</p></div><div class="acoes"><button type="button" class="btn" id="mo-manual">⬇ OS manual (papel)</button><button type="button" class="btn" id="mo-app">📲 App do mecânico</button>${editaManut() ? '<a class="btn prim" href="#/manut/os/nova">+ Nova OS</a>' : ''}</div></div>
     <form class="filtros" id="filtros">
       <select name="status"><option value="abertas" ${st === 'abertas' ? 'selected' : ''}>Em aberto</option>${Object.entries(ST_OS).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}<option value="todas" ${st === 'todas' ? 'selected' : ''}>Todas</option></select>
       <select name="eq"><option value="">Todas as frotas</option>${optEq(eqs, '')}</select>
@@ -102,6 +102,16 @@ rota('/manut/os', async tela => {
         <td data-r="Previsão">${o.previsao_liberacao ? dataHoraBR(o.previsao_liberacao) + ' ' + moPrazo(o) : '—'}</td><td data-r="Situação">${tagSt(ST_OS, o.status)}</td>
         <td data-r="Validação">${o.validacao ? tagSt(MO_VAL, o.validacao) : '—'}</td><td data-r="Custo" class="num">${brl(Number(o.custo_total || 0) + Number(o.valor_terceiro || 0))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="vazio">Nenhuma OS.</div>'}</div>`;
   $('#filtros').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); if (!d.de && !d.ate) delete d.per; location.hash = '#/manut/os?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)); };
+  $('#mo-manual').onclick = async e => {
+    const eqs = await api.listar('equipamentos', 'select=id,codigo_frota,tipo,tipo_outro,marca,modelo,comps:veiculos(placa,codigo_frota,ordem,descricao_composicao,ativo)&ativo=eq.true&order=codigo_frota').catch(() => []);
+    const r = await modal(`<form><h2>OS manual para preencher à mão</h2><p class="muted">Para quem está no campo sem acesso ao sistema. Os campos seguem a OS do sistema, para depois lançar igual.</p><div class="form">
+      <div class="campo largo"><span>Qual OS? *</span><div class="mo-chips"><label><input type="radio" name="tipo" value="atendimento">OS de atendimento (equipe própria)</label><label><input type="radio" name="tipo" value="terceiro">OS de serviço de terceiro</label></div></div>
+      <label class="campo largo">Frota (opcional: já sai impressa com as placas e siglas)<select name="eq"><option value="">Em branco</option>${eqs.map(x => `<option value="${x.id}">${esc((x.codigo_frota || '') + ' · ' + nomeTipoEq(x))}</option>`).join('')}</select></label>
+      <label class="campo">Quantas cópias<input name="n" inputmode="numeric" value="1"></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Gerar PDF</button></div></form>`,
+      { validar: d => !d.tipo ? 'Escolha se é OS de atendimento ou de serviço de terceiro.' : null });
+    if (!r) return;
+    ocupado(e.target, () => moPdfManual(r.tipo, eqs.find(x => x.id === r.eq) || null, Math.min(20, Math.max(1, Number(r.n) || 1))).catch(falha)); };
   $('#mo-app').onclick = () => { const L = 'https://verbologistica.github.io/mecanico/';
     modal(`<div><h2>📲 App do mecânico</h2><p>Os mecânicos abrem no celular, entram com a <b>matrícula</b> e os <b>4 últimos dígitos do CPF</b> (só quem é da manutenção) e veem apenas as OS em aberto.</p>
       <p style="font-size:18px"><b class="mono">${L}</b></p><p class="muted">No celular: abrir o link e "Adicionar à tela inicial" para virar um ícone.</p>
@@ -183,11 +193,12 @@ rota('/manut/os/editar/:id', async (tela, id) => moForm(tela, await api.um('manu
 rota('/manut/os/ver/:id', async (tela, id) => {
   const o = await api.um('manut_os', `id=eq.${id}&select=*,eq:equipamentos(id,codigo_frota,tipo,tipo_outro,marca,modelo,km_atual),forn:fornecedores(razao_social,documento)`);
   if (!o) { tela.innerHTML = '<div class="cartao vazio">OS não encontrada ou sem acesso.</div>'; return; }
-  const [unis, fal, srv, its, comps, cs, prz, anx] = await Promise.all([
+  const [unis, fal, srv, its, comps, cs, prz, anx, orcs] = await Promise.all([
     api.listar('veiculos', `equipamento_id=eq.${o.equipamento_id}&order=ordem&select=id,placa,codigo_frota,ordem,descricao_composicao,ativo`),
     api.listar('manut_os_falhas', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), api.listar('manut_os_servicos', `os_id=eq.${id}&ativo=eq.true&order=inicio`),
     api.listar('manut_os_itens', `os_id=eq.${id}&ativo=eq.true&order=criado_em`), moComponentes(), moColabs(),
-    api.listar('manut_os_prazos', `os_id=eq.${id}&order=em`).catch(() => []), api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&select=descricao,nome_original`).catch(() => [])]);
+    api.listar('manut_os_prazos', `os_id=eq.${id}&order=em`).catch(() => []), api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&select=descricao,nome_original`).catch(() => []),
+    api.listar('manut_os_orcamentos', `os_id=eq.${id}&ativo=eq.true&order=criado_em&select=*,a:anexos(nome_original)`).catch(() => [])]);
   const cl = moClasse(o.eq?.tipo), ed = editaManut(), aberta = !['concluida', 'cancelada'].includes(o.status), v2 = o.versao_os === 2 || !!o.previsao_liberacao;
   const C = Object.fromEntries(comps.map(c => [c.codigo, c])), U = Object.fromEntries(unis.map(u => [u.id, u])), CO = Object.fromEntries(cs.map(c => [c.id, c]));
   const afet = (o.unidades?.length ? o.unidades : unis.filter(u => u.ativo).map(u => u.id)).map(k => U[k]).filter(Boolean);
@@ -227,11 +238,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
         : '<div class="vazio">Nenhum serviço lançado.</div>'}
       ${its.filter(i => !i.servico_id).length ? `<p class="muted">Lançamentos antigos sem linha de serviço: ${its.filter(i => !i.servico_id).map(i => esc(i.descricao || '')).join(', ')}</p>` : ''}</div>
 
-    ${o.oficina === 'externa' || o.tipo === 'inspecao' || srv.some(s => s.executor === 'terceiro') ? `<div class="cartao"><h2>${o.tipo === 'inspecao' ? 'Inspeção' : 'Serviço de terceiro'}</h2><div class="form">
-      <div><div class="muted">Fornecedor</div><b>${esc(o.forn?.razao_social || '—')}</b></div>
-      ${o.oficina === 'externa' || srv.some(s => s.executor === 'terceiro') ? `<div><div class="muted">Serviço / mão de obra</div><b>${o.valor_terceiro ? brl(o.valor_terceiro) : '—'}</b></div><div><div class="muted">Peças do terceiro</div><b>${brl(its.filter(i => i.tipo === 'peca_terceiro').reduce((a, i) => a + Number(i.valor_total || 0), 0))}</b></div><div><div class="muted">Documento conferido</div><b>${(o.terceiro_docs || []).length ? o.terceiro_docs.map(d => `${esc((d.arquivos || []).join(', '))}: ${[d.pecas && 'peças', d.servico && 'serviço'].filter(Boolean).join(' + ') || '—'}`).join('<br>') : '<span class="tag amarelo">não conferido</span>'}</b></div><div><div class="muted">Orçamento do fornecedor</div><b>${temAnx('Orçamento do fornecedor') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div>` : ''}
-      ${o.tipo === 'inspecao' ? `<div><div class="muted">Laudo de inspeção</div><b>${temAnx('Laudo de inspeção') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div><div><div class="muted">Cobrança</div><b>${esc(MO_COBR[o.inspecao_cobranca] || '—')}${o.inspecao_cobranca === 'retrabalho' ? ' · ' + brl(o.valor_retrabalho || 0) : ''}</b></div>` : ''}</div>
-      ${ed && aberta ? `<div class="acoes" style="margin-top:8px"><button class="btn" id="mo-ter">Preencher / anexar</button>${anx.length ? '<button class="btn" id="mo-docconf">Conferir documento anexado</button>' : ''}</div>` : ''}</div>` : ''}
+    ${moCustosHtml(o, { srv, its, orcs, anx, CO, ed, aberta, temAnx })}
 
     <div class="cartao"><h2>Liberação</h2><div class="form">
       <div><div class="muted">Liberado por (manutenção)</div><b>${esc(moColab(CO[o.liberado_por]) || '—')}</b>${o.liberado_assinatura ? `<div><img class="mo-ass-img" src="${o.liberado_assinatura}" alt="assinatura"></div>` : ''}</div>
@@ -348,8 +355,7 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     const r = await modal(`<form><h2>${o.tipo === 'inspecao' ? 'Inspeção' : 'Serviço de terceiro'}</h2><div class="form">
       <label class="campo largo">Fornecedor *<select name="fornecedor_id" required><option value="">Selecione…</option>${fs.filter(f => f.ativo).map(f => `<option value="${f.id}" ${f.id === o.fornecedor_id ? 'selected' : ''}>${esc(rotForn(f))}</option>`).join('')}</select>
         <span class="muted" style="font-size:12px">Não encontrou? Peça ao financeiro para cadastrar.</span></label>
-      ${o.oficina === 'externa' || srv.some(s => s.executor === 'terceiro') ? `<label class="campo">Valor do serviço / mão de obra (R$) *<input name="valor_terceiro" inputmode="decimal" value="${o.valor_terceiro ?? ''}"><span class="muted" style="font-size:12px">Sem as peças: peça do terceiro é lançada no serviço (+ Peça).</span></label>
-        <label class="campo largo">Orçamento do fornecedor${temAnx('Orçamento do fornecedor') ? ' (já anexado; envie outro se mudou)' : ' *'}<input type="file" name="orcamento" accept="image/*,application/pdf"></label>` : ''}
+      ${o.oficina === 'externa' || srv.some(s => s.executor === 'terceiro') ? '<p class="muted largo" style="margin:0">O valor da mão de obra e o arquivo entram por <b>+ Orçamento</b>, em Custos da OS › Externo.</p>' : ''}
       ${o.tipo === 'inspecao' ? `<label class="campo largo">Laudo de inspeção${temAnx('Laudo de inspeção') ? ' (já anexado)' : ' *'}<input type="file" name="laudo" accept="image/*,application/pdf"></label>
         <label class="campo">Cobrança *<select name="inspecao_cobranca"><option value="">—</option>${Object.entries(MO_COBR).map(([k, t]) => `<option value="${k}" ${k === o.inspecao_cobranca ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="campo" id="b-rv">Valor do retrabalho (R$)<input name="valor_retrabalho" inputmode="decimal" value="${o.valor_retrabalho ?? ''}"></label>
@@ -357,12 +363,32 @@ rota('/manut/os/ver/:id', async (tela, id) => {
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`,
       { aoAbrir: raiz => { const f = $('form', raiz); const vis = () => { if (f.inspecao_cobranca) { const rt = f.inspecao_cobranca.value === 'retrabalho'; $('#b-rv', raiz).hidden = $('#b-ro', raiz).hidden = !rt; } }; f.onchange = vis; vis(); } });
     if (!r) return;
-    try { await api.alterar('manut_os', `id=eq.${id}`, { fornecedor_id: r.fornecedor_id, ...(o.oficina === 'externa' || srv.some(s => s.executor === 'terceiro') ? { valor_terceiro: num(r.valor_terceiro) } : {}),
+    try { await api.alterar('manut_os', `id=eq.${id}`, { fornecedor_id: r.fornecedor_id,
         ...(o.tipo === 'inspecao' ? { inspecao_cobranca: r.inspecao_cobranca || null, valor_retrabalho: r.inspecao_cobranca === 'retrabalho' ? num(r.valor_retrabalho) : null } : {}) });
-      if (r.orcamento?.length) { await anexar('manut_os', id, r.orcamento, 'Orçamento do fornecedor'); o.valor_terceiro = num(r.valor_terceiro) ?? o.valor_terceiro; await moConfDoc(o, its, [...r.orcamento].map(f => f.name)); }
       if (r.laudo?.length) await anexar('manut_os', id, r.laudo, 'Laudo de inspeção');
       if (r.orc_retrabalho?.length) await anexar('manut_os', id, r.orc_retrabalho, 'Orçamento do retrabalho');
       navegar(); } catch (err) { falha(err); } });
+
+  // Custos da OS: abas, orçamentos do terceiro e "usou peça do terceiro?" (Ana, 10/12/2026)
+  $$('[data-cab]', tela).forEach(b => b.onclick = () => { $$('[data-cab]', tela).forEach(x => x.classList.toggle('prim', x === b)); $$('[data-aba]', tela).forEach(x => (x.hidden = x.dataset.aba !== b.dataset.cab)); });
+  $('#mo-orc')?.addEventListener('click', async () => {
+    const fs = o.fornecedor_id ? [] : await cad('fornecedores', 'select=id,razao_social,nome_fantasia,documento,ativo&order=razao_social');
+    const r = await modal(`<form><h2>Novo orçamento do terceiro</h2><p class="muted">Cada orçamento entra somado no valor da mão de obra da OS. Peça do terceiro não entra aqui: lance no serviço (+ Peça › Peça do terceiro).</p><div class="form">
+      ${o.fornecedor_id ? `<div class="largo"><div class="muted">Fornecedor</div><b>${esc(o.forn?.razao_social || '')}</b></div>` : `<label class="campo largo">Fornecedor *<select name="fornecedor_id" required><option value="">Selecione…</option>${fs.filter(f => f.ativo).map(f => `<option value="${f.id}">${esc(rotForn(f))}</option>`).join('')}</select></label>`}
+      <label class="campo largo">Nº ou descrição do orçamento *<input name="descricao" required placeholder="Ex.: 127418 · FHI0B45"></label>
+      <label class="campo">Valor da mão de obra (R$) *<input name="valor" inputmode="decimal" required></label>
+      <label class="campo largo">Arquivo do orçamento *<input type="file" name="arq" accept="image/*,application/pdf" required></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Lançar orçamento</button></div></form>`,
+      { validar: d => !(num(d.valor) > 0) ? 'Informe o valor da mão de obra.' : !d.arq?.length ? 'Anexe o arquivo do orçamento.' : null });
+    if (!r) return;
+    try { if (!o.fornecedor_id) { await api.alterar('manut_os', `id=eq.${id}`, { fornecedor_id: r.fornecedor_id }); o.fornecedor_id = r.fornecedor_id; }
+      await anexar('manut_os', id, r.arq, 'Orçamento do fornecedor');
+      const nm = r.arq[0].name, ax = (await api.listar('anexos', `entidade=eq.manut_os&entidade_id=eq.${id}&cancelado_em=is.null&descricao=eq.${encodeURIComponent('Orçamento do fornecedor')}&nome_original=eq.${encodeURIComponent(nm)}&order=enviado_em.desc&limit=1&select=id`))[0];
+      await api.inserir('manut_os_orcamentos', { os_id: id, fornecedor_id: o.fornecedor_id, descricao: r.descricao, valor: num(r.valor), anexo_id: ax?.id || null });
+      o.valor_terceiro = Number(o.valor_terceiro || 0) + num(r.valor); await moConfDoc(o, its, [nm]); navegar(); } catch (err) { falha(err); } });
+  $$('[data-orcrem]', tela).forEach(b => b.onclick = async () => { const m = await confirmar('Retirar este orçamento? Ele sai da soma, mas fica registrado com o motivo.', { comMotivo: true, botao: 'Retirar' }); if (!m) return;
+    try { await api.alterar('manut_os_orcamentos', `id=eq.${b.dataset.orcrem}`, { ativo: false, cancelado_motivo: m }); navegar(); } catch (err) { falha(err); } });
+  $$('[name=usou_peca]', tela).forEach(i => i.onchange = async () => { try { await api.alterar('manut_os', `id=eq.${id}`, { usou_peca_terceiro: i.value === 'sim' }); navegar(); } catch (err) { falha(err); } });
 
   // liberação com assinaturas
   $('#mo-lib')?.addEventListener('click', async () => { let A1, A2;
@@ -402,8 +428,99 @@ rota('/manut/os/ver/:id', async (tela, id) => {
     if (!r) return; try { await api.rpc('manut_os_repactuar', { p_os: id, p_nova: moISO(r.nova), p_justificativa: r.just }); moAlertaChecar(); navegar(); } catch (err) { falha(err); } });
   $('#mo-canc')?.addEventListener('click', async () => { const m = await confirmar('Cancelar esta OS? Retire antes as peças do estoque lançadas.', { comMotivo: true, botao: 'Cancelar OS' }); if (!m) return;
     try { await api.alterar('manut_os', `id=eq.${id}`, { status: 'cancelada', motivo_cancelamento: m }); navegar(); } catch (err) { falha(err); } });
-  $('#mo-pdf').onclick = e => ocupado(e.target, () => moPdf(o, { unis, afet, fal, srv, its, C, U, CO, prz, cl }).catch(falha));
+  $('#mo-pdf').onclick = e => ocupado(e.target, () => moPdf(o, { unis, afet, fal, srv, its, C, U, CO, prz, cl, orcs }).catch(falha));
 });
+
+// ===================== Custos da OS: interno x externo (Ana, 10/12/2026) =====================
+function moCustosHtml(o, { srv, its, orcs, CO, ed, aberta, temAnx }) {
+  const terc = o.oficina === 'externa' || srv.some(s => s.executor === 'terceiro'), soma = a => a.reduce((t, i) => t + Number(i.valor_total || 0), 0);
+  const pInt = its.filter(i => i.tipo !== 'peca_terceiro'), pExt = its.filter(i => i.tipo === 'peca_terceiro'), sInt = srv.filter(s => s.executor !== 'terceiro'), sExt = srv.filter(s => s.executor === 'terceiro');
+  const vPI = soma(pInt), vPE = soma(pExt), vMO = orcs.reduce((t, x) => t + Number(x.valor || 0), 0), vInt = vPI, vExt = vPE + vMO;
+  const nomeSrv = i => srv.find(s => s.id === i.servico_id)?.descricao || '—', q = v => Number(v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  const tabPecas = ps => ps.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Peça</th><th>Serviço</th><th class="num">Qtd</th><th class="num">Valor unit.</th><th class="num">Total</th></tr></thead><tbody>${ps.map(i => `<tr><td>${esc(i.descricao || '')}</td><td>${esc(nomeSrv(i))}</td><td class="num">${q(i.quantidade)}</td><td class="num">${brl(i.valor_unitario)}</td><td class="num">${brl(i.valor_total)}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4">Total</td><td class="num"><b>${brl(soma(ps))}</b></td></tr></tfoot></table></div>` : '';
+  const tabSrv = ss => `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Serviço</th><th>Executado por</th><th>Duração</th></tr></thead><tbody>${ss.map(s => `<tr><td>${esc(s.descricao)}</td><td>${s.executor === 'terceiro' ? 'Terceiro' + (s.mecanico_terceiro ? ': ' + esc(s.mecanico_terceiro) : '') : esc(moColab(CO[s.mecanico_id]) || '—')}</td><td>${moDur(s.inicio, s.fim)}</td></tr>`).join('')}</tbody></table></div>`;
+  const mudo = t => `<p class="muted" style="margin:4px 0 10px">${t}</p>`;
+  const usou = o.usou_peca_terceiro, pode = ed && aberta, ab = terc || o.tipo === 'inspecao';
+  return `<div class="cartao" id="mo-custos"><div class="topo" style="margin:0 0 10px"><h2 style="margin:0">Custos da OS</h2>
+      <div class="acoes"><button type="button" class="btn peq ${ab ? '' : 'prim'}" data-cab="interno">Interno · ${brl(vInt)}</button><button type="button" class="btn peq ${ab ? 'prim' : ''}" data-cab="externo">Externo · ${brl(vExt)}</button><span style="align-self:center;margin-left:6px">Total <b>${brl(vInt + vExt)}</b></span></div></div>
+    <div data-aba="interno" ${ab ? 'hidden' : ''}>
+      <h3 style="margin:4px 0">Peças do almoxarifado</h3>${tabPecas(pInt) || mudo('Nenhuma peça do almoxarifado. Lance em Serviços executados › + Peça › Do nosso almoxarifado.')}
+      <h3 style="margin:10px 0 4px">Serviços da equipe própria</h3>${sInt.length ? tabSrv(sInt) : mudo('Nenhum serviço da equipe própria.')}</div>
+    <div data-aba="externo" ${ab ? '' : 'hidden'}>
+      ${!terc && !orcs.length && !pExt.length ? mudo('Sem custo de terceiro. Para lançar, registre o serviço como <b>Terceiro</b> em Serviços executados › + Serviço.') : `
+      <div class="form" style="margin-bottom:8px"><div><div class="muted">Fornecedor</div><b>${esc(o.forn?.razao_social || '—')}</b></div>
+        <div><div class="muted">Documento conferido</div><b>${(o.terceiro_docs || []).length ? o.terceiro_docs.map(d => `${esc((d.arquivos || []).join(', '))}: ${[d.pecas && 'peças', d.servico && 'serviço'].filter(Boolean).join(' + ') || '—'}`).join('<br>') : '<span class="tag amarelo">não conferido</span>'}</b></div></div>
+      <div class="topo" style="margin:6px 0 4px"><h3 style="margin:0">Serviço / mão de obra do terceiro (orçamentos)</h3>${pode ? '<button type="button" class="btn peq prim" id="mo-orc">+ Orçamento</button>' : ''}</div>
+      ${orcs.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Orçamento</th><th>Arquivo</th><th>Lançado em</th><th class="num">Valor</th><th></th></tr></thead><tbody>${orcs.map(x => `<tr><td>${esc(x.descricao || '—')}</td><td>${x.a?.nome_original ? esc(x.a.nome_original) : x.legado ? `<span class="muted">lançado antes do controle por orçamento${temAnx('Orçamento do fornecedor') ? '' : ' · <span class="tag amarelo">sem arquivo</span>'}</span>` : '—'}</td><td>${dataHoraBR(x.criado_em)}</td><td class="num">${brl(x.valor)}</td><td>${pode ? `<button type="button" class="btn peq perigo" data-orcrem="${x.id}">Retirar</button>` : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">Total da mão de obra</td><td class="num"><b>${brl(vMO)}</b></td><td></td></tr></tfoot></table></div>` : mudo('<span class="tag amarelo">obrigatório</span> lance cada orçamento com o valor da mão de obra e o arquivo. Vários orçamentos são somados.')}
+      <div class="topo" style="margin:10px 0 4px"><h3 style="margin:0">Peças do terceiro</h3></div>
+      <div class="campo"><span>Foram usadas peças do terceiro? *</span><div class="mo-chips"><label><input type="radio" name="usou_peca" value="sim" ${usou === true ? 'checked' : ''} ${pode ? '' : 'disabled'}>Sim</label><label><input type="radio" name="usou_peca" value="nao" ${usou === false ? 'checked' : ''} ${pode ? '' : 'disabled'}>Não</label></div></div>
+      ${usou === true && !pExt.length ? mudo('<span class="tag amarelo">obrigatório</span> lance cada peça no serviço: Serviços executados › + Peça › Peça do terceiro.') : ''}
+      ${usou === false && pExt.length ? mudo('<span class="tag vermelho">confira</span> marcado “Não”, mas há peças do terceiro lançadas.') : ''}
+      ${tabPecas(pExt)}`}
+      ${o.tipo === 'inspecao' ? `<h3 style="margin:10px 0 4px">Inspeção</h3><div class="form"><div><div class="muted">Laudo de inspeção</div><b>${temAnx('Laudo de inspeção') ? '✓ anexado' : '<span class="tag amarelo">falta anexar</span>'}</b></div><div><div class="muted">Cobrança</div><b>${esc(MO_COBR[o.inspecao_cobranca] || '—')}${o.inspecao_cobranca === 'retrabalho' ? ' · ' + brl(o.valor_retrabalho || 0) : ''}</b></div></div>` : ''}
+      ${pode && (terc || o.tipo === 'inspecao') ? `<div class="acoes" style="margin-top:8px"><button type="button" class="btn" id="mo-ter">${o.tipo === 'inspecao' ? 'Fornecedor e inspeção' : 'Fornecedor'}</button><button type="button" class="btn" id="mo-docconf">Conferir documento anexado</button></div>` : ''}</div></div>`;
+}
+
+// ===================== OS manual em branco (papel) · atendimento ou terceiro (Ana, 10/12/2026) =====================
+async function moPdfManual(tipo, eq, copias = 1) {
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  const E = (await empresasL().catch(() => []))[0] || {}, IMG = await imagensTimbrado(false);
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), ML = 18, MR = 192, TOPO = 40, BASE = 268, W = MR - ML, ter = tipo === 'terceiro';
+  const C = { texto: [37, 46, 53], cinza: [107, 115, 120], verde: [0, 104, 74], borda: [150, 158, 163] };
+  let feitas = new Set(), y = 44; const moldura = () => { const pg = doc.getCurrentPageInfo().pageNumber; if (!feitas.has(pg)) { feitas.add(pg); molduraTimbrado(doc, E, IMG); } };
+  const precisa = h => { if (y + h > BASE) { doc.addPage(); moldura(); y = TOPO + 4; } };
+  const T = (t, sz = 9, cor = C.texto, b = 'normal', x = ML) => { doc.setFont('helvetica', b); doc.setFontSize(sz); doc.setTextColor(...cor); doc.text(t, x, y); };
+  const sec = (t, h = 20) => { precisa(h); y += 1; doc.setFillColor(...C.verde); doc.rect(ML, y - 3.9, 1.2, 4.8, 'F'); T(t, 10.5, C.verde, 'bold', ML + 4.5); y += 5; };
+  const cx = (x, yy) => { doc.setDrawColor(...C.texto); doc.setLineWidth(0.25); doc.rect(x, yy - 3, 3.2, 3.2); };
+  const opcoes = (rot, ops, x0 = ML) => { T(rot, 8.5, C.texto, 'bold', x0); let x = x0 + doc.getTextWidth(rot) + 3; ops.forEach(o => { cx(x, y); T(o, 8.5, C.texto, 'normal', x + 4.5); x += doc.getTextWidth(o) + 10; }); y += 6.5; };
+  // linha de campo: rótulo pequeno em cima e linha para escrever
+  const campos = (cs, h = 9) => { precisa(h + 2); let x = ML; const tot = cs.reduce((t, c) => t + c[1], 0);
+    cs.forEach(([rot, w]) => { const ww = W * w / tot; doc.setDrawColor(...C.borda); doc.setLineWidth(0.25); doc.rect(x, y - 3, ww - 1.5, h); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...C.cinza); doc.text(rot.toUpperCase(), x + 1.5, y); x += ww; });
+    y += h + 1.5; };
+  const grade = (head, linhas, alt = 9, larg = null) => { doc.autoTable({ startY: y, margin: { left: ML, right: 210 - MR, top: TOPO + 4, bottom: 297 - BASE }, theme: 'grid', head: [head], body: Array.from({ length: linhas }, () => head.map(() => '')), willDrawPage: moldura,
+    styles: { font: 'helvetica', fontSize: 7.5, textColor: C.texto, lineColor: C.borda, lineWidth: 0.2, minCellHeight: alt, cellPadding: 1.2 }, headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold', minCellHeight: 6 }, ...(larg ? { columnStyles: larg } : {}) }); y = doc.lastAutoTable.finalY + 5; };
+  const linhasTxt = (n, rot) => { if (rot) { T(rot, 7, C.cinza); y += 2; } for (let i = 0; i < n; i++) { y += 6.5; precisa(2); doc.setDrawColor(...C.borda); doc.setLineWidth(0.2); doc.line(ML, y, MR, y); } y += 5; };
+  const unis = eq ? (eq.comps || []).filter(c => c.ativo).sort((a, b) => a.ordem - b.ordem) : [];
+  for (let k = 0; k < copias; k++) {
+    if (k) { doc.addPage(); y = 44; } moldura();
+    T(ter ? 'Ordem de serviço · serviço de terceiro' : 'Ordem de serviço · atendimento (equipe própria)', 15, C.texto, 'bold'); y += 5;
+    T('Preenchimento manual: escreva com letra de forma. Esta OS deve ser lançada no sistema com os mesmos dados e anexada (foto) à OS do sistema.', 7.5, C.cinza); y += 6;
+    campos([['Nº da OS no sistema', 1], ['Frota', 1], ['Abertura (data e hora)', 1.3], ['Previsão de liberação (data e hora)', 1.5]]);
+    if (eq) { y -= 5; T(eq.codigo_frota || '', 10, C.texto, 'bold', ML + W / 4.8 + 1.5); y += 5; }
+    opcoes('Tipo:', ['Corretiva', 'Preventiva', 'Preditiva', 'Inspeção']);
+    opcoes('Corretiva, onde foi o atendimento:', ['SOS', 'Na base']);
+    opcoes('Prioridade:', ['Baixa', 'Normal', 'Alta', 'Urgente']);
+    campos([['Km de entrada', 1], ['Aberta por (nome e matrícula)', 2.2]]);
+    sec('Unidades afetadas (marque)', 14);
+    if (unis.length) { let x = ML; unis.forEach(u => { const t = `${u.codigo_frota ? u.codigo_frota + ' · ' : ''}${u.descricao_composicao || 'Unidade ' + u.ordem} · ${u.placa}`; doc.setFontSize(8.5); const w = doc.getTextWidth(t) + 12;
+        if (x + w > MR) { x = ML; y += 6.5; } cx(x, y); T(t, 8.5, C.texto, 'normal', x + 4.5); x += w; }); y += 7; }
+    else { opcoes('', ['Cavalo / caminhão', 'PRF (1º semirreboque)', 'SRF (2º)', 'TRF (3º)']); campos([['Placas das unidades marcadas', 1]]); }
+    sec('Relato geral do problema'); linhasTxt(3);
+    sec('Problema de cada unidade');
+    grade(['Unidade (sigla/placa)', 'Componente', 'Lado E/D', 'Eixo', 'Int./Ext.', 'Barrote', 'Descrição do problema'], 5, 9, { 2: { cellWidth: 13 }, 3: { cellWidth: 11 }, 4: { cellWidth: 13 }, 5: { cellWidth: 13 } });
+    sec('Pneus (se houver troca)');
+    grade(['Unidade · posição', 'Nº fogo retirado', 'Sulco retirado (mm)', 'Nº fogo aplicado', 'Sulco aplicado (mm)', 'Novo / reformado (nª recapagem)'], 3, 8);
+    sec('Serviços executados');
+    grade(ter ? ['#', 'Serviço realizado', 'Executado por: terceiro (nome de quem fez)', 'Início (data e hora)', 'Fim (data e hora)'] : ['#', 'Serviço realizado', 'Mecânico (nome e matrícula)', 'Início (data e hora)', 'Fim (data e hora)'], 5, 9, { 0: { cellWidth: 7 } });
+    sec('Peças aplicadas');
+    if (ter) grade(['Serviço #', 'Peça (código do almoxarifado e descrição)', 'Origem: Almox. / Terceiro', 'Qtd', 'Valor unit. (se terceiro)'], 5, 8, { 0: { cellWidth: 16 }, 3: { cellWidth: 12 } });
+    else grade(['Serviço #', 'Peça (código do almoxarifado e descrição)', 'Qtd', 'Retirada no almoxarifado por'], 5, 8, { 0: { cellWidth: 16 }, 2: { cellWidth: 12 } });
+    if (ter) { sec('Terceiro', 60);
+      campos([['Fornecedor (razão social)', 2], ['CNPJ', 1]]);
+      T('Orçamentos (mão de obra). Cada orçamento é somado; anexe todos.', 8, C.cinza); y += 2;
+      grade(['Nº do orçamento', 'Unidade / placa a que se refere', 'Valor da mão de obra (R$)', 'Anexado?'], 3, 8, { 3: { cellWidth: 20 } });
+      opcoes('Foram usadas peças do terceiro?', ['Sim (lançar cada peça acima, origem Terceiro)', 'Não']);
+      campos([['Total da mão de obra (R$)', 1], ['Total das peças do terceiro (R$)', 1], ['Documento conferido por', 1.3]]); }
+    sec('Liberação', 46);
+    campos([['Liberação (data e hora)', 1.3], ['Km de saída', 1], ['Km inicial do SOS', 1], ['Km final do SOS', 1]]);
+    y += 16; precisa(14);
+    doc.setDrawColor(...C.texto); doc.setLineWidth(0.3); doc.line(ML, y, ML + 78, y); doc.line(ML + 95, y, MR, y);
+    y += 4; T('Responsável pela manutenção · nome e matrícula', 7.5, C.cinza, 'normal', ML); T('Recebido por (motorista / operação) · nome e matrícula', 7.5, C.cinza, 'normal', ML + 95); y += 6;
+    T('Quem libera e quem recebe precisam ser pessoas diferentes.', 7, C.cinza); y += 4; }
+  paginarTimbrado(doc, false);
+  doc.save(`OS manual ${ter ? 'terceiro' : 'atendimento'}${eq ? ' ' + (eq.codigo_frota || '') : ''}.pdf`);
+}
 
 // ===================== PDF da OS (papel timbrado) =====================
 // conferência do documento do terceiro (Ana, 01/12/2026): o anexo inclui as peças lançadas e/ou o serviço?
@@ -468,9 +585,14 @@ async function moPdf(o, D) {
     tab(['Peça', 'Origem', 'Serviço', 'Qtd', 'Valor unit.', 'Total'], D.its.map(i => [i.descricao || '', i.tipo === 'peca_terceiro' ? 'Terceiro' : 'Almoxarifado', D.srv.find(s => s.id === i.servico_id)?.descricao || '—',
       q(i.quantidade), brl(i.valor_unitario), brl(i.valor_total)]), { columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } } }); }
   const soma = f => D.its.filter(f).reduce((a, i) => a + Number(i.valor_total || 0), 0), pE = soma(i => i.tipo !== 'peca_terceiro'), pT = soma(i => i.tipo === 'peca_terceiro'), sT = Number(o.valor_terceiro || 0);
-  if (pE || pT || sT) { sec('Custo da OS');
-    if (o.oficina === 'externa' || o.tipo === 'inspecao') { T(`Terceiro: ${o.forn?.razao_social || 'a definir'}${o.forn?.documento ? ' · ' + o.forn.documento : ''}`, 8.5, C.cinza, 'normal'); y += 4; }
-    tab(['Peças do almoxarifado', 'Peças do terceiro', 'Serviço do terceiro', 'Total'], [[brl(pE), brl(pT), brl(sT), brl(pE + pT + sT)]], { styles: { halign: 'center', fontSize: 9, lineColor: C.borda, lineWidth: 0.15 } });
+  const orcs = D.orcs || [];
+  if (pE || pT || sT || orcs.length) { sec('Custos da OS');
+    tab(['Interno: almoxarifado e equipe própria', 'Externo: peças e serviços de terceiro', 'Total da OS'], [[brl(pE), brl(pT + sT), brl(pE + pT + sT)]], { styles: { halign: 'center', fontSize: 9, lineColor: C.borda, lineWidth: 0.15 } });
+    if (sT || pT || orcs.length || o.oficina === 'externa') {
+      T(`Externo · terceiro: ${o.forn?.razao_social || 'a definir'}${o.forn?.documento ? ' · ' + o.forn.documento : ''}${o.usou_peca_terceiro == null ? '' : ' · usou peças do terceiro: ' + (o.usou_peca_terceiro ? 'sim' : 'não')}`, 8.5, C.cinza, 'normal'); y += 4;
+      tab(['Orçamento (mão de obra do terceiro)', 'Arquivo', 'Valor'], [...orcs.map(x => [x.descricao || '—', x.a?.nome_original || (x.legado ? 'lançado antes do controle por orçamento' : '—'), brl(x.valor)]), ['Total da mão de obra', '', brl(sT)]],
+        { columnStyles: { 2: { halign: 'right' } }, didParseCell: h => { if (h.section === 'body' && h.row.index === orcs.length) h.cell.styles.fontStyle = 'bold'; } });
+      if (pT) tab(['Peças do terceiro', 'Valor'], [[D.its.filter(i => i.tipo === 'peca_terceiro').map(i => i.descricao).join('; '), brl(pT)]], { columnStyles: { 1: { halign: 'right' } } }); }
     const docs = o.terceiro_docs || [];
     if (docs.length) tab(['Documento do terceiro', 'Inclui peças lançadas', 'Inclui o serviço', 'Conferido por'], docs.map(d => [(d.arquivos || []).join(', '), d.pecas ? 'Sim' : 'Não', d.servico ? 'Sim' : 'Não', `${d.por || ''} · ${dataHoraBR(d.em)}`])); }
   if (o.tipo === 'inspecao') { sec('Inspeção'); tab(['Empresa', 'Cobrança', 'Valor do retrabalho'], [[o.forn?.razao_social || '—', MO_COBR[o.inspecao_cobranca] || '—', o.valor_retrabalho ? brl(o.valor_retrabalho) : '—']]); }
