@@ -274,7 +274,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
         ${props.map(p => `<tr><td data-r="Fornecedor"><b>${esc(nomeForn(fs[p.fornecedor_id]))}</b>${p.vencedora ? ' <span class="tag verde">Escolhida</span>' : ''}${Number(p.valor_total) === menor ? ' <span class="tag azul">Menor preço</span>' : ''}
             ${p.itens_descricao ? `<div class="muted">${esc(p.itens_descricao)}</div>` : ''}${p.observacao ? `<div class="muted">${esc(p.observacao)}</div>` : ''}</td>
           <td data-r="Valor total" class="num"><b>${brl(p.valor_total)}</b></td><td data-r="Entrega">${p.prazo_entrega_dias != null ? p.prazo_entrega_dias + ' dia(s)' : '—'}</td>
-          <td data-r="Pagamento">${esc(p.condicao_pagamento || '—')}</td><td data-r="Validade">${p.validade ? dataBR(p.validade) : '—'}</td><td data-r="Orçamento">${anx[p.id]}</td>
+          <td data-r="Pagamento">${esc(p.condicao_pagamento || '—')}${(p.condicoes_alternativas || []).length ? `<div class="muted">ou ${p.condicoes_alternativas.map(esc).join('<br>ou ')}</div>` : ''}</td><td data-r="Validade">${p.validade ? dataBR(p.validade) : '—'}</td><td data-r="Orçamento">${anx[p.id]}</td>
           <td>${aberta ? `<button class="btn peq" data-edit="${p.id}">Editar</button> <button class="btn peq perigo" data-del="${p.id}">Excluir</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="vazio">Nenhuma proposta ainda. Clique em “+ Proposta” para incluir cada orçamento recebido.</div>'}
       ${c.justificativa_menos_orcamentos ? `<p class="alerta-obs" style="margin-top:10px"><b>⚠️ Menos orçamentos que o exigido (${props.length} de ${exig}):</b> ${esc(c.justificativa_menos_orcamentos)}</p>` : ''}
@@ -301,6 +301,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
       <label class="campo">Prazo de entrega (dias)<input name="prazo" inputmode="numeric" value="${p.prazo_entrega_dias ?? ''}"></label>
       <label class="campo">Condição de pagamento<select name="cond"><option value="">Selecione…</option>${[...new Set([...CONDICOES_PAG, ...(p.condicao_pagamento ? [p.condicao_pagamento] : [])])].map(t => `<option ${t === p.condicao_pagamento ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="__outra">Outra…</option></select></label>
       <label class="campo" id="cond-outra" hidden>Qual condição?<input name="cond_outra" placeholder="Ex.: Boleto 30/45/60 dias"></label>
+      <label class="campo largo">Outras condições negociadas (uma por linha)<textarea name="cond_alt" rows="2" placeholder="Ex.: Boleto 10/28 dias">${esc((p.condicoes_alternativas || []).join('\n'))}</textarea><span class="muted" style="font-size:12px">A primeira (acima) é a principal, usada no pedido. As outras ficam registradas na cotação e no PDF.</span></label>
       <label class="campo">Validade da proposta<input type="date" name="validade" value="${p.validade || ''}"></label>
       <label class="campo largo">O que está incluso (marca, modelo, frete)<input name="itens" value="${esc(p.itens_descricao || '')}"></label>
       <label class="campo largo">Observação<input name="obs" value="${esc(p.observacao || '')}"></label>
@@ -322,7 +323,7 @@ rota('/compras/cotacoes/ver/:id', async (tela, id) => {
       const [nf] = await api.inserir('fornecedores', { razao_social: d.nf_nome, documento: soDigitos(d.nf_doc) || null, telefone: soDigitos(d.nf_tel) || null, email: d.nf_email || null });
       forn = nf.id; await fornecedores(true);
     }
-    const dados = { fornecedor_id: forn, valor_total: num(d.valor), prazo_entrega_dias: d.prazo ? parseInt(d.prazo, 10) : null, condicao_pagamento: (d.cond === '__outra' ? d.cond_outra : d.cond) || null,
+    const dados = { fornecedor_id: forn, valor_total: num(d.valor), prazo_entrega_dias: d.prazo ? parseInt(d.prazo, 10) : null, condicao_pagamento: (d.cond === '__outra' ? d.cond_outra : d.cond) || null, condicoes_alternativas: (d.cond_alt || '').split(/\n+/).map(x => x.trim()).filter(Boolean).length ? (d.cond_alt || '').split(/\n+/).map(x => x.trim()).filter(Boolean) : null,
                     validade: d.validade || null, itens_descricao: d.itens || null, observacao: d.obs || null };
     let pid = p.id;
     if (pid) await api.alterar('cotacao_propostas', `id=eq.${pid}`, dados);
@@ -387,7 +388,7 @@ async function cartoesCotacao(pend) {
     return `<div class="cartao" data-ap="${a.id}">
       <div class="topo" style="margin-bottom:8px"><span><b>Compra ${esc(c.numero)}</b> · ${esc(nomeForn(fs[v.fornecedor_id]))}</span><b style="font-size:18px">${brl(v.valor_total)}</b></div>
       <p style="margin:4px 0 8px">${esc(c.req?.justificativa || '')} ${c.req?.urgencia === 'alta' ? '<span class="tag vermelho">Urgente</span>' : ''}</p>
-      <ul class="lista-simples">${ps.map(p => `<li><span>${p.vencedora ? '✅ ' : ''}${esc(nomeForn(fs[p.fornecedor_id]))}${p.prazo_entrega_dias != null ? ` · ${p.prazo_entrega_dias} dia(s)` : ''}${p.condicao_pagamento ? ' · ' + esc(p.condicao_pagamento) : ''}</span>
+      <ul class="lista-simples">${ps.map(p => `<li><span>${p.vencedora ? '✅ ' : ''}${esc(nomeForn(fs[p.fornecedor_id]))}${p.prazo_entrega_dias != null ? ` · ${p.prazo_entrega_dias} dia(s)` : ''}${p.condicao_pagamento ? ' · ' + esc([p.condicao_pagamento, ...(p.condicoes_alternativas || [])].join(' ou ')) : ''}</span>
         <b>${brl(p.valor_total)}${Number(p.valor_total) === menor ? ' <span class="tag azul">menor</span>' : ''}</b></li>`).join('')}</ul>
       ${c.justificativa_menos_orcamentos ? `<p class="alerta-obs"><b>⚠️ Só ${ps.length} orçamento(s) (exigido: ${minimoCot(Number(v.valor_total || 0))}). Motivo:</b> ${esc(c.justificativa_menos_orcamentos)}</p>` : ''}
       ${c.justificativa_escolha ? `<p class="alerta-obs"><b>Por que não a mais barata:</b> ${esc(c.justificativa_escolha)}</p>` : ''}
@@ -971,6 +972,7 @@ async function linhaTempoReq(id, box) {
 }
 
 
+
 // ===================== PDF da cotação no papel timbrado da Verbo, com os orçamentos anexados (Ana, 10/12/2026) =====================
 async function pdfCotacao(c, D) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
@@ -990,21 +992,34 @@ async function pdfCotacao(c, D) {
     styles: { font: 'helvetica', fontSize: 8, textColor: C.texto, lineColor: C.borda, lineWidth: 0.15, cellPadding: 1.4 }, headStyles: { fillColor: C.verde, textColor: 255, fontStyle: 'bold' }, ...extra }); y = doc.lastAutoTable.finalY + 6; };
   const par = (txt, sz = 9, cor = C.texto) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(sz); doc.setTextColor(...cor); const l = doc.splitTextToSize(txt, W); precisa(l.length * 4 + 3); doc.text(l, ML, y); y += l.length * 4 + 3; };
   const nF = id => nomeForn(fs[id]) || '—';
+  const cartoes = its => { let x = ML; const h = 10.5, gap = 2.5; precisa(h + 4);
+    its.filter(([, v]) => v).forEach(([rot, v, dest]) => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); const wv = doc.getTextWidth(String(v)); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); const wr = doc.getTextWidth(rot.toUpperCase());
+      const w = Math.min(W, Math.max(wv, wr) + 6); if (x + w > MR + 0.1) { x = ML; y += h + gap; precisa(h + 4); }
+      doc.setDrawColor(...(dest ? C.verde : C.borda)); doc.setFillColor(...(dest ? [229, 242, 237] : C.fundo)); doc.setLineWidth(0.2); doc.roundedRect(x, y, w, h, 1.6, 1.6, 'FD');
+      doc.setTextColor(...C.cinza); doc.text(rot.toUpperCase(), x + 3, y + 3.9);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...(dest ? C.verde : C.texto)); doc.text(String(v), x + 3, y + 8.3); x += w + gap; });
+    y += h + 6; };
+  const ST_C = { aberta: 'Em cotação', aguardando_aprovacao: 'Aguardando aprovação', aprovada: 'Aprovada', reprovada: 'Reprovada', cancelada: 'Cancelada' };
   moldura();
-  T(`Cotação ${c.numero || ''}`, 16); y += 6;
-  tab(['Requisição', 'Situação', 'Estimado', 'Menor proposta', 'Escolhida', 'Propostas'],
-    [[r?.numero || '—', ({ aberta: 'Em cotação', aguardando_aprovacao: 'Aguardando aprovação', aprovada: 'Aprovada', reprovada: 'Reprovada', cancelada: 'Cancelada' })[c.status] || c.status, brl(r?.valor_estimado), props.length ? brl(menor) : '—', venc ? `${brl(venc.valor_total)} · ${nF(venc.fornecedor_id)}` : '—', `${props.length} de ${exig} exigida(s)`]],
-    { styles: { fontSize: 8.5, halign: 'center', lineColor: C.borda, lineWidth: 0.15 } });
+  T(`Cotação ${c.numero || ''}`, 16); y += 4;
+  cartoes([['Requisição', r?.numero || '—', true], ['Situação', ST_C[c.status] || c.status, true], ['Propostas', `${props.length} de ${exig} exigida(s)`], ['Estimado', brl(r?.valor_estimado)],
+    ['Menor proposta', props.length ? brl(menor) : '—'], ['Escolhida', venc ? brl(venc.valor_total) : '—', !!venc]]);
+  if (venc) { sec('Proposta escolhida');
+    cartoes([['Fornecedor', nF(venc.fornecedor_id), true], ['Valor total', brl(venc.valor_total), true], ['Entrega', venc.prazo_entrega_dias != null ? venc.prazo_entrega_dias + ' dia(s)' : '—'],
+      ['Pagamento', [venc.condicao_pagamento, ...(venc.condicoes_alternativas || [])].filter(Boolean).join(' ou ') || '—'], ['Validade', venc.validade ? dataBR(venc.validade) : '—'], ['Diferença p/ menor', Number(venc.valor_total) > menor ? '+ ' + brl(Number(venc.valor_total) - menor) : 'é a menor']]);
+    if (venc.itens_descricao) { T('O que inclui', 8, C.cinza, 'bold'); y += 4; par(venc.itens_descricao); }
+    if (venc.observacao) { T('Observações da proposta', 8, C.cinza, 'bold'); y += 4; par(venc.observacao); }
+    if (c.justificativa_escolha) { T('Por que esta proposta (e não a mais barata)', 8, C.cinza, 'bold'); y += 4; par(c.justificativa_escolha); } }
   if (r?.justificativa) { sec('Justificativa da compra'); par(r.justificativa); }
-  sec('Propostas');
+  sec('Todas as propostas');
   if (props.length) tab(['Fornecedor', 'Valor total', 'Entrega', 'Pagamento', 'Validade', 'Situação', 'Anexos'],
-    props.map(p => [nF(p.fornecedor_id) + (p.itens_descricao ? '\n' + p.itens_descricao : '') + (p.observacao ? '\n' + p.observacao : ''), brl(p.valor_total), p.prazo_entrega_dias != null ? p.prazo_entrega_dias + ' dia(s)' : '—',
-      p.condicao_pagamento || '—', p.validade ? dataBR(p.validade) : '—', [p.vencedora && 'Escolhida', Number(p.valor_total) === menor && 'Menor preço'].filter(Boolean).join(' · ') || '—',
+    props.map(p => [nF(p.fornecedor_id) + (p.itens_descricao ? '\n' + p.itens_descricao : '') + (p.observacao ? '\nObs.: ' + p.observacao : ''), brl(p.valor_total), p.prazo_entrega_dias != null ? p.prazo_entrega_dias + ' dia(s)' : '—',
+      [p.condicao_pagamento, ...(p.condicoes_alternativas || [])].filter(Boolean).join('\nou ') || '—', p.validade ? dataBR(p.validade) : '—', [p.vencedora && 'Escolhida', Number(p.valor_total) === menor && 'Menor preço'].filter(Boolean).join(' · ') || '—',
       String(ANX.filter(a => a.entidade_id === p.id).length || '—')]),
-    { columnStyles: { 1: { halign: 'right' } }, didParseCell: h => { if (h.section === 'body' && props[h.row.index]?.vencedora) h.cell.styles.fillColor = [229, 242, 237]; } });
+    { columnStyles: { 1: { halign: 'right', cellWidth: 24 }, 2: { cellWidth: 16 }, 4: { cellWidth: 19 }, 5: { cellWidth: 20 }, 6: { cellWidth: 14, halign: 'center' } }, didParseCell: h => { if (h.section === 'body' && props[h.row.index]?.vencedora) h.cell.styles.fillColor = [229, 242, 237]; } });
   else par('Nenhuma proposta lançada.', 9, C.cinza);
   if (c.justificativa_menos_orcamentos) par(`Menos orçamentos que o exigido (${props.length} de ${exig}): ${c.justificativa_menos_orcamentos}`);
-  if (c.justificativa_escolha) par(`Por que não a mais barata: ${c.justificativa_escolha}`);
   if (conta) par(`Conta do plano: ${conta.codigo} ${conta.nome}`, 8.5, C.cinza);
   if (itens.length) { sec('Itens pedidos'); tab(['Item', 'Qtd', 'Un.', 'Valor unit. estimado'], itens.map(i => [i.descricao || '', Number(i.quantidade || 0).toLocaleString('pt-BR'), i.unidade || '', i.valor_estimado != null ? brl(i.valor_estimado) : '—']), { columnStyles: { 1: { halign: 'right' }, 3: { halign: 'right' } } }); }
   if (aprs.length) { sec('Aprovação'); tab(['Decisão', 'Por', 'Quando', 'Comentário'], aprs.map(a => [a.decisao === 'pendente' ? 'Aguardando' : a.decisao, a.aprovador_id && nomesAp[a.aprovador_id] ? nomesAp[a.aprovador_id].nome : '—', dataHoraBR(a.decidido_em || a.solicitado_em), a.comentario || ''])); }
