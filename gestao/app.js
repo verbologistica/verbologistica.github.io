@@ -1940,12 +1940,25 @@ async function balaoAvisos() {
   const mostra = xs.slice(0, 3);
   el.innerHTML = mostra.map(x => `<div class="bal" data-bal="${x.id}"><b>${esc(x.titulo || 'Aviso')}</b>${x.corpo ? `<div class="muted" style="font-size:13px">${esc(String(x.corpo).slice(0, 220))}</div>` : ''}
       <div class="muted" style="font-size:11px">${dataHoraBR(x.criado_em)}</div>
-      <div class="acoes"><button type="button" class="btn peq" data-bal-d="depois">Ver mais tarde</button>${x.link ? '<button type="button" class="btn peq prim" data-bal-d="agora">Ver agora</button>' : '<button type="button" class="btn peq prim" data-bal-d="agora">Ok, vi</button>'}</div></div>`).join('')
+      <div class="acoes"><button type="button" class="btn peq" data-bal-fora style="margin-right:auto">Não é da minha alçada</button><button type="button" class="btn peq" data-bal-d="depois">Ver mais tarde</button>${x.link ? '<button type="button" class="btn peq prim" data-bal-d="agora">Ver agora</button>' : '<button type="button" class="btn peq prim" data-bal-d="agora">Ok, vi</button>'}</div></div>`).join('')
     + (xs.length > 3 ? `<div class="bal" style="border-left-color:#6B7378;padding:6px 14px"><a href="#/inicio" data-bal-todos>+ ${xs.length - 3} aviso(s) · ver todos</a></div>` : '');
   $$('[data-bal-d]', el).forEach(b => b.onclick = async () => { const box = b.closest('[data-bal]'), id = box.dataset.bal, x = mostra.find(n => n.id === id), agora = b.dataset.balD === 'agora';
     _balaoVistos.add(id); box.remove();
     try { await api.alterar('notificacoes', `id=eq.${id}`, { visualizada_em: new Date().toISOString(), visualizada_como: agora ? 'ver_agora' : 'ver_mais_tarde', ...(agora ? { lida: true } : {}) }); } catch (e) { }
     if (agora && x?.link) location.hash = x.link.replace(/^#?/, '#');
     if (!el.querySelector('[data-bal]')) balaoAvisos(); });
+  // fora da alçada: quem recebeu informa para qual setor ou função o aviso se destina; fica registrado e o aviso é encaminhado (Ana, 10/12/2026)
+  $$('[data-bal-fora]', el).forEach(b => b.onclick = async () => { const box = b.closest('[data-bal]'), id = box.dataset.bal, x = mostra.find(n => n.id === id);
+    let D; try { D = await api.rpc('aviso_destinos'); } catch (e) { return falha(e); }
+    const r = await modal(`<form><h2>Não é da minha alçada</h2><p class="muted">${esc(x?.titulo || '')}</p><div class="form">
+      <label class="campo largo">Para quem é este aviso? *<select name="destino" required><option value="">Selecione…</option>
+        <optgroup label="Setor">${D.setores.map(s => `<option value="setor|${esc(s)}">${esc(s)}</option>`).join('')}</optgroup>
+        <optgroup label="Função">${D.funcoes.map(s => `<option value="funcao|${esc(s)}">${esc(s)}</option>`).join('')}</optgroup></select></label>
+      <label class="campo largo">Observação<input name="obs" placeholder="Opcional"></label>
+      <p class="muted largo" style="margin:0">Fica registrado que você viu e encaminhou. As pessoas do setor ou da função escolhida recebem o aviso.</p></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Encaminhar</button></div></form>`);
+    if (!r) return; const [tipo, ...dest] = r.destino.split('|');
+    try { const n = await api.rpc('aviso_fora_alcada', { p_id: id, p_tipo: tipo, p_destino: dest.join('|'), p_obs: r.obs || null });
+      _balaoVistos.add(id); box.remove(); aviso(`Encaminhado para ${n} pessoa(s).`); if (!el.querySelector('[data-bal]')) balaoAvisos(); } catch (e) { falha(e); } });
 }
 setInterval(balaoAvisos, 60000); setTimeout(balaoAvisos, 5000);
