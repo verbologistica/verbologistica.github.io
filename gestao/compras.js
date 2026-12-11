@@ -465,7 +465,7 @@ rota('/compras/pedidos/ver/:id', async (tela, id) => {
   const etapa = (n, ok, titulo, quem) => `<div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">${ok ? '✅' : n === 1 ? '🧾' : '📦'} ${n}. ${titulo}</h2><p class="muted" style="margin:2px 0 0">${quem}</p></div>`;
   tela.innerHTML = `
     <div class="topo"><div><h1>Pedido ${esc(p.numero)}</h1><p class="sub">${situacao} · ${esc(nomeForn(forn))} · <b>${brl(p.valor_total)}</b></p></div>
-      <div class="acoes"><button class="btn prim" id="imprimir">⬇ PDF do pedido</button>
+      <div class="acoes"><button class="btn prim" id="imprimir">⬇ PDF do pedido</button>${ativo ? '<button class="btn" id="enviar-forn">✉ Enviar ao fornecedor</button>' : ''}
         ${ehComprador() && ativo && !fat && !recsV.length ? '<button class="btn" id="editar-ped">Editar pedido</button><button class="btn" id="corrigir-ped">Corrigir fornecedor/valor</button><button class="btn perigo" id="cancelar">Cancelar compra</button>' : ''}
         <button class="btn" onclick="history.back()">Voltar</button></div></div>
     <div class="cartao"><div class="form">
@@ -510,6 +510,7 @@ rota('/compras/pedidos/ver/:id', async (tela, id) => {
       : `<div class="vazio" style="padding:10px 0">${fat ? 'Documentos já lançados — <b>aguardando o produto chegar</b>.' : 'Aguardando a entrega do fornecedor.'}${!recebeProduto() ? ' Quem confirma é o Almoxarifado/Patrimônio.' : ''}</div>`}</div>` : ''}`;
 
   $('#imprimir').onclick = () => imprimirPedido(p, forn, itens, r);
+  $('#enviar-forn')?.addEventListener('click', () => pdfPedido(p, forn, itens, r, { enviar: true }).catch(falha));
   $('#cancelar')?.addEventListener('click', async () => {
     const motivo = await confirmar('Cancelar a compra? O pedido, a cotação e a requisição são encerrados.', { comMotivo: true, botao: 'Cancelar compra' });
     if (!motivo) return;
@@ -784,7 +785,7 @@ function paginarTimbrado(doc, paisagem = false) {
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(37, 46, 53); doc.text(`Página ${i} de ${n}`, W - 20, H - 13.7, { align: 'right' }); }
 }
 const MESES_DOC = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-async function pdfTimbrado({ setor, numero, destinatario = [], assunto, corpo, assinatura = [], arquivo, empresa = null }) {
+async function pdfTimbrado({ setor, numero, destinatario = [], assunto, corpo, assinatura = [], arquivo, empresa = null, assinarDoc = null }) {
   const E = empresa || (await empresasL().catch(() => []))[0] || {};
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
@@ -836,13 +837,34 @@ async function pdfTimbrado({ setor, numero, destinatario = [], assunto, corpo, a
     }
   }
   // ---- assinatura: "Atenciosamente", linha e nome ficam sempre juntos na mesma página
-  if (y + 22 + assinatura.length * 5.2 > BASE) novaPagina();
+  if (y + 18 + assinatura.length * 5.2 > BASE + 4) novaPagina();
   y += 1; paragrafo('Atenciosamente,', { espaco: 11 });
   doc.setDrawColor(...COR.texto); doc.setLineWidth(0.3); doc.line(ML, y, ML + 68, y); y += 5;
+  const yAss = y;
   assinatura.forEach(([t, estilo], i) => { doc.setFont('helvetica', estilo === 'b' ? 'bold' : 'normal'); doc.setFontSize(estilo === 'b' ? 11 : 10); cor(estilo === 'b' ? 'texto' : 'cinza'); doc.text(t, ML, y); y += 5.2; });
+  // ---- assinatura eletrônica simples: quem está logado assina; código + hash SHA-256 do PDF ficam registrados em documentos_assinados
+  let codigoAss = null;
+  if (assinarDoc) {
+    const yA = yAss - 8.5, xA = ML + 76;
+    const hx = [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    codigoAss = `VG-${hx.slice(0, 5)}-${hx.slice(5)}`;
+    const quando = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    doc.setDrawColor(...COR.verde); doc.setLineWidth(0.3); doc.roundedRect(xA, yA, MR - xA, 14, 1.5, 1.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...COR.verde); espacado('ASSINADO ELETRONICAMENTE', xA + 3, yA + 4.3, { esp: 0.6 });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); cor('texto');
+    doc.text(`por ${estado.usuario?.nome || '—'} em ${quando} (Verbo Gestão)`, xA + 3, yA + 8.4);
+    cor('cinza'); doc.text(`Código de verificação: ${codigoAss}`, xA + 3, yA + 11.9);
+  }
   // ---- "Página x de y"
   paginarTimbrado(doc, false);
+  if (assinarDoc) {
+    const buf = doc.output('arraybuffer');
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+    await api.inserir('documentos_assinados', [{ codigo: codigoAss, tipo: assinarDoc.tipo, ref_id: assinarDoc.refId || null, numero: numero || null, arquivo,
+      hash_sha256: hash, assinante_nome: estado.usuario?.nome || '—', assinante_cargo: assinarDoc.cargo || null, empresa_id: E.id || null }]);
+  }
   doc.save(arquivo);
+  return codigoAss;
 }
 
 // Solicitação de cotação (para mandar ao fornecedor) — qualquer pessoa pode baixar
@@ -871,7 +893,7 @@ async function pdfSolicitacaoCotacao(r, itens) {
 
 // Pedido de compra no papel timbrado (PDF para o fornecedor): dados do pedido + CNPJ de faturamento escolhido.
 // Valor unitário só aparece se foi informado.
-async function pdfPedido(p, forn, itens, r) {
+async function pdfPedido(p, forn, itens, r, opts = {}) {
   const podeSalvar = ehComprador() && p.status !== 'cancelado';
   const em = await escolherEmissao({ titulo: `PDF do pedido ${p.numero}`, setor: 'Compras', empresaId: p.empresa_id,
     extrasHtml: `<label class="campo">Previsão de entrega<input type="date" name="prev" value="${p.previsao_entrega || ''}"></label>
@@ -905,6 +927,7 @@ async function pdfPedido(p, forn, itens, r) {
   const fornL3 = [forn?.documento ? 'CNPJ ' + fmtDoc(forn.documento) : '', forn?.telefone ? 'Tel. ' + fmtTel(forn.telefone) : ''].filter(Boolean).join(' · ');
   await pdfTimbrado({
     setor: 'Compras', numero: ped.numero, arquivo: `Pedido de compra ${ped.numero}.pdf`, empresa: E,
+    assinarDoc: { tipo: 'pedido', refId: p.id, cargo: resp.cargo || null },
     destinatario: [['Ao(À) Fornecedor(a)'], [forn?.razao_social || '—', 'b'], ...(fornL3 ? [[fornL3]] : [])],
     assunto: `Pedido de compra — ${ped.numero}`,
     corpo: [
@@ -924,6 +947,18 @@ async function pdfPedido(p, forn, itens, r) {
     ],
     assinatura: [[resp.nome || 'Compras', 'b'], [`${resp.cargo || 'Compras'} | ${(E.nome_fantasia || E.razao_social || '').toUpperCase()}`]],
   });
+  if (opts.enviar) {
+    // e-mail já preenchido para o fornecedor; o PDF assinado acabou de ser baixado e é anexado pela pessoa
+    const nomeEmp = (E.nome_fantasia || E.razao_social || '').toUpperCase();
+    const corpoMail = ['Prezado(a),', '',
+      `Segue em anexo o pedido de compra ${ped.numero}, no valor de ${brl(ped.valor_total)}, assinado eletronicamente.`,
+      `Pedimos a gentileza de confirmar o recebimento e informar o número ${ped.numero} na nota fiscal e no boleto.`, '',
+      'Atenciosamente,', resp.nome || '', `${resp.cargo || 'Compras'} | ${nomeEmp}`].join('\n');
+    const a = document.createElement('a');
+    a.href = `mailto:${encodeURIComponent(forn?.email || '')}?subject=${encodeURIComponent(`Pedido de compra ${ped.numero} — ${nomeEmp}`)}&body=${encodeURIComponent(corpoMail)}`;
+    a.click();
+    aviso(`PDF baixado. Anexe o arquivo "Pedido de compra ${ped.numero}.pdf" ao e-mail que abriu${forn?.email ? '' : ' (fornecedor sem e-mail cadastrado: preencha o destinatário)'}.`);
+  }
   if (podeSalvar && typeof navegar === 'function') navegar();
 }
 function imprimirPedido(p, forn, itens, r) { return pdfPedido(p, forn, itens, r).catch(falha); }
