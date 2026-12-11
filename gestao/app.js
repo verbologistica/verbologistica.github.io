@@ -416,6 +416,7 @@ const MENU = [
   ['Fechamento com o cliente', '#/operacao/fechamentos', [...P_OP, 'financeiro'], 'calendario_ok', 'vf_operacao', true],
   ['Pedágios (Sem Parar)', '#/operacao/pedagios', [...P_OP, 'financeiro'], 'rota', null, true],
   ['Controle de jornada', '#/operacao/jornadas/creare', [...P_OP, 'rh', 'dp'], 'prancheta', 'jornada_alertas', true],
+  ['Km rodados', '#/operacao/jornadas/km', [...P_OP, 'rh', 'dp'], 'velocimetro', null, true],
   ['Ocorrências e multas', '#/operacao/ocorrencias', [...P_OP, 'rh', 'dp', 'financeiro'], 'cone', 'multas_indicar', true],
   ['grupo', 'Controle Operacional', 'monitor'],
   ['Painéis', '#/operacao/painel', [...P_OP, 'manutencao', 'ssma'], 'monitor', null, true],
