@@ -835,8 +835,8 @@ async function pdfTimbrado({ setor, numero, destinatario = [], assunto, corpo, a
       y = doc.lastAutoTable.finalY + 7;
     }
   }
-  // ---- assinatura
-  if (y > BASE - 27) novaPagina();
+  // ---- assinatura: "Atenciosamente", linha e nome ficam sempre juntos na mesma página
+  if (y + 22 + assinatura.length * 5.2 > BASE) novaPagina();
   y += 1; paragrafo('Atenciosamente,', { espaco: 11 });
   doc.setDrawColor(...COR.texto); doc.setLineWidth(0.3); doc.line(ML, y, ML + 68, y); y += 5;
   assinatura.forEach(([t, estilo], i) => { doc.setFont('helvetica', estilo === 'b' ? 'bold' : 'normal'); doc.setFontSize(estilo === 'b' ? 11 : 10); cor(estilo === 'b' ? 'texto' : 'cinza'); doc.text(t, ML, y); y += 5.2; });
@@ -874,14 +874,13 @@ async function pdfSolicitacaoCotacao(r, itens) {
 async function pdfPedido(p, forn, itens, r) {
   const podeSalvar = ehComprador() && p.status !== 'cancelado';
   const em = await escolherEmissao({ titulo: `PDF do pedido ${p.numero}`, setor: 'Compras', empresaId: p.empresa_id,
-    extrasHtml: `<label class="campo largo">A/C no fornecedor<input name="contato" value="${esc(p.contato_fornecedor || '')}" placeholder="Nome do vendedor / contato"></label>
-      <label class="campo">Previsão de entrega<input type="date" name="prev" value="${p.previsao_entrega || ''}"></label>
+    extrasHtml: `<label class="campo">Previsão de entrega<input type="date" name="prev" value="${p.previsao_entrega || ''}"></label>
       <label class="campo largo">Local de entrega<input name="local" value="${esc(p.entrega_local || '')}" placeholder="Em branco: endereço do CNPJ de faturamento"></label>
       <label class="campo largo">Observações<textarea name="obs" rows="2">${esc(p.observacoes || '')}</textarea></label>` });
   if (!em) return;
   const { empresa: E, resp, dados: d } = em;
-  const ped = { ...p, empresa_id: E.id, contato_fornecedor: d.contato?.trim() || null, previsao_entrega: d.prev || null, entrega_local: d.local?.trim() || null, observacoes: d.obs?.trim() || null };
-  if (podeSalvar) await api.alterar('pedidos', `id=eq.${p.id}`, { empresa_id: ped.empresa_id, contato_fornecedor: ped.contato_fornecedor, previsao_entrega: ped.previsao_entrega,
+  const ped = { ...p, empresa_id: E.id, previsao_entrega: d.prev || null, entrega_local: d.local?.trim() || null, observacoes: d.obs?.trim() || null };
+  if (podeSalvar) await api.alterar('pedidos', `id=eq.${p.id}`, { empresa_id: ped.empresa_id, previsao_entrega: ped.previsao_entrega,
     entrega_local: ped.entrega_local, observacoes: ped.observacoes }).catch(() => {});
   // Dados da proposta aprovada (orçamento vencedor da cotação): descrição detalhada, valores, prazo e observações do fornecedor.
   const [prop, cotP] = p.cotacao_id ? await Promise.all([
@@ -906,7 +905,7 @@ async function pdfPedido(p, forn, itens, r) {
   const fornL3 = [forn?.documento ? 'CNPJ ' + fmtDoc(forn.documento) : '', forn?.telefone ? 'Tel. ' + fmtTel(forn.telefone) : ''].filter(Boolean).join(' · ');
   await pdfTimbrado({
     setor: 'Compras', numero: ped.numero, arquivo: `Pedido de compra ${ped.numero}.pdf`, empresa: E,
-    destinatario: [['Ao(À) Fornecedor(a)'], [forn?.razao_social || '—', 'b'], ...(fornL3 ? [[fornL3]] : []), ...(ped.contato_fornecedor ? [['A/C: ' + ped.contato_fornecedor]] : [])],
+    destinatario: [['Ao(À) Fornecedor(a)'], [forn?.razao_social || '—', 'b'], ...(fornL3 ? [[fornL3]] : [])],
     assunto: `Pedido de compra — ${ped.numero}`,
     corpo: [
       'Prezado(a) Senhor(a),',
