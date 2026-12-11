@@ -845,15 +845,24 @@ async function pdfTimbrado({ setor, numero, destinatario = [], assunto, corpo, a
   // ---- assinatura eletrônica simples: quem está logado assina; código + hash SHA-256 do PDF ficam registrados em documentos_assinados
   let codigoAss = null;
   if (assinarDoc) {
-    const yA = yAss - 8.5, xA = ML + 76;
+    const yA = yAss - 9.5, xA = ML + 76, hA = 16;
     const hx = [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     codigoAss = `VG-${hx.slice(0, 5)}-${hx.slice(5)}`;
     const quando = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    doc.setDrawColor(...COR.verde); doc.setLineWidth(0.3); doc.roundedRect(xA, yA, MR - xA, 14, 1.5, 1.5);
+    doc.setDrawColor(...COR.verde); doc.setLineWidth(0.3); doc.roundedRect(xA, yA, MR - xA, hA, 1.5, 1.5);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...COR.verde); espacado('ASSINADO ELETRONICAMENTE', xA + 3, yA + 4.3, { esp: 0.6 });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); cor('texto');
-    doc.text(`por ${estado.usuario?.nome || '—'} em ${quando} (Verbo Gestão)`, xA + 3, yA + 8.4);
-    cor('cinza'); doc.text(`Código de verificação: ${codigoAss}`, xA + 3, yA + 11.9);
+    doc.text(`por ${estado.usuario?.nome || '—'}`, xA + 3, yA + 8.1);
+    doc.text(`em ${quando} · código ${codigoAss}`, xA + 3, yA + 11.4);
+    doc.setFontSize(6.5); cor('cinza'); doc.text('Verifique em verbologistica.github.io/gestao/verificar', xA + 3, yA + 14.4);
+    // QR Code que abre a página pública de verificação já com o código
+    try {
+      await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js');
+      const q = window.qrcode(0, 'M'); q.addData(`https://verbologistica.github.io/gestao/verificar/?c=${codigoAss}`); q.make();
+      const n = q.getModuleCount(), lado = hA - 2.5, m = lado / n, qx = MR - lado - 1.2, qy = yA + 1.25;
+      doc.setFillColor(...COR.texto);
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) doc.rect(qx + c * m, qy + r * m, m + 0.01, m + 0.01, 'F');
+    } catch (e) { console.warn('QR da assinatura não gerado', e); }
   }
   // ---- "Página x de y"
   paginarTimbrado(doc, false);
