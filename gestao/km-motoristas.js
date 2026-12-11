@@ -3,7 +3,8 @@
 // Três painéis (motorista, caminhão, empresa por dia), cada um com os próprios filtros e a tabela de detalhe abaixo.
 const KM_SEMID = /n[aã]o se identificou|sem identifica/i;
 const kmF = n => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-const kmFrota = (frota, placa) => `${frota || placa || '—'}${placa && placa !== frota ? ' · ' + placa : ''}`;
+// mesmo padrão do sistema (rotUni): "VER-001 (SIP6G65)"
+const kmFrota = (frota, placa) => frota && frota !== placa ? `${frota} (${placa || 's/ placa'})` : (placa || frota || '—');
 const KM_DIA_SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const KM_TOP = 15;
 function kmPresets() {
@@ -141,7 +142,7 @@ rota('/operacao/jornadas/km', async tela => {
       const vs = A.vs; if (!vs.length) return '<div class="vazio">Nenhum km com esses filtros.</div>';
       const graf = vs.slice(0, KM_TOP);
       return `${barras(graf.map((v, k) => ({ k, rot: v.nome, v: v.km, dica: `${v.nome}: ${kmF(v.km)} km · ${kmDias(v)} dia(s) · ${kmLista(v.mots).map(([n, x]) => `${n} ${kmF(x)} km`).join('; ')}` })), graf[0]?.km || 1)}${notaTop(vs.length)}
-        <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Caminhão (frota · placa)</th><th>Motoristas (km)</th><th class="num">Dias com km</th><th class="num">Média por dia</th><th class="num">Km no período</th></tr></thead><tbody>
+        <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Caminhão</th><th>Motoristas (km)</th><th class="num">Dias com km</th><th class="num">Média por dia</th><th class="num">Km no período</th></tr></thead><tbody>
         ${vs.map((v, k) => `<tr data-k="${k}" style="cursor:pointer"><td><b>${esc(v.nome)}</b></td><td>${kmListaHtml(v.mots)}</td>
           <td class="num">${kmDias(v)}</td><td class="num">${kmF(v.km / Math.max(1, kmDias(v)))}</td><td class="num"><b>${kmF(v.km)}</b></td></tr>`).join('')}${totalLinha(5, A.total)}</tbody></table></div>`;
     },
