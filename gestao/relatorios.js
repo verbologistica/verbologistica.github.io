@@ -363,6 +363,10 @@ async function exportarTelaExcel(tela) {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), nomeAba('Resumo'));
   $$('table', tela).filter(t => !t.closest('.modal')).forEach(t => { const tit = t.closest('.cartao, .pl-c')?.querySelector('h2, h3')?.innerText.trim();
     const c = t.cloneNode(true); c.querySelectorAll('button, .exportar').forEach(x => x.remove());
+    // caixas de marcar viram "Sim"/"Não" (o clone não guarda o que está marcado na tela)
+    const cbO = $$('input[type=checkbox]', t), cbC = $$('input[type=checkbox]', c);
+    cbC.forEach((x, i) => { const cel = x.closest('td, th'); if (!cel) return; const col = cel.cellIndex; cel.textContent = cbO[i]?.checked ? 'Sim' : 'Não';
+      const th = c.tHead?.rows[0]?.cells[col]; if (th && cel.tagName === 'TD' && !th.textContent.trim()) th.textContent = 'Marcado'; });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(c, { raw: true }), nomeAba(tit)); });
   XLSX.writeFile(wb, `${telaNome(tela)} ${hojeISO()}.xlsx`);
 }
