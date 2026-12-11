@@ -619,9 +619,17 @@ async function mfPdfPedido(D) {
 // bloco nas Aprovações: fechamentos de OS de terceiro esperando a minha aprovação
 { const orig = ROTAS['/aprovacoes'];
   if (orig && !orig.__mf) { const nova = async (tela, ...a) => { await orig(tela, ...a);
-      const ls = (await api.rpc('manut_fech_minhas_aprovacoes').catch(() => [])) || []; if (!ls.length) return;
-      $$('.cartao.vazio', tela).forEach(x => x.remove());
-      $('.topo', tela)?.insertAdjacentHTML('afterend', `<div class="cartao"><h2>Fechamentos de OS de terceiro (${ls.length})</h2><ul class="lista-simples">${ls.map(x => `<li><span><b>${esc(x.numero)}</b> · ${esc(x.fornecedor || '')} · ${brl(x.valor)} <span class="muted">· ${esc(MF_ETAPA[x.etapa] || '')}</span></span><a class="btn peq prim" href="#/manut/fechamento/ver/${x.id}">Analisar</a></li>`).join('')}</ul></div>`); };
+      const ls = (await api.rpc('manut_fech_minhas_aprovacoes').catch(() => [])) || [];
+      // administrador vê também os que estão na alçada de outra pessoa (decide só em emergência, com justificativa)
+      const fora = tem('administrador') ? ((await api.listar('manut_fechamentos', 'status=eq.aprovacao&select=id,numero,etapa,valor_medicao,valor_lancado,forn:fornecedores(razao_social,nome_fantasia)&order=enviado_em').catch(() => [])) || [])
+        .filter(f => !ls.some(x => x.id === f.id)) : [];
+      if (!ls.length && !fora.length) return;
+      const topo = $('.topo', tela); if (!topo) return;
+      if (fora.length) topo.insertAdjacentHTML('afterend', `<div class="cartao" style="border-left:4px solid #E2B93B"><h2>Fechamentos de OS de terceiro · fora da minha alçada (${fora.length})</h2>
+        <p class="muted" style="margin:0 0 8px">Estão com outro aprovador. Como administradora você acompanha e só decide em emergência, com justificativa.</p>
+        <ul class="lista-simples">${fora.map(x => `<li><span><b>${esc(x.numero)}</b> · ${esc(mfForn(x.forn))} · ${brl(x.valor_medicao ?? x.valor_lancado)} <span class="muted">· aguardando ${esc(MF_ETAPA[x.etapa] || x.etapa || '')}</span></span><a class="btn peq" href="#/manut/fechamento/ver/${x.id}">Ver</a></li>`).join('')}</ul></div>`);
+      if (ls.length) { $$('.cartao.vazio', tela).forEach(x => x.remove());
+        topo.insertAdjacentHTML('afterend', `<div class="cartao"><h2>Fechamentos de OS de terceiro (${ls.length})</h2><ul class="lista-simples">${ls.map(x => `<li><span><b>${esc(x.numero)}</b> · ${esc(x.fornecedor || '')} · ${brl(x.valor)} <span class="muted">· ${esc(MF_ETAPA[x.etapa] || '')}</span></span><a class="btn peq prim" href="#/manut/fechamento/ver/${x.id}">Analisar</a></li>`).join('')}</ul></div>`); } };
     nova.__mf = true; rota('/aprovacoes', nova); } }
 
 /* ===== Plano de contas e centro de custo da contabilidade (v312): obrigatórios em todos os lançamentos e recado de sugestão ===== */
