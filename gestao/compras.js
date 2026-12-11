@@ -883,9 +883,20 @@ async function pdfPedido(p, forn, itens, r) {
   const ped = { ...p, empresa_id: E.id, contato_fornecedor: d.contato?.trim() || null, previsao_entrega: d.prev || null, entrega_local: d.local?.trim() || null, observacoes: d.obs?.trim() || null };
   if (podeSalvar) await api.alterar('pedidos', `id=eq.${p.id}`, { empresa_id: ped.empresa_id, contato_fornecedor: ped.contato_fornecedor, previsao_entrega: ped.previsao_entrega,
     entrega_local: ped.entrega_local, observacoes: ped.observacoes }).catch(() => {});
+  // Dados da proposta aprovada (orçamento vencedor da cotação): descrição detalhada, valores, prazo e observações do fornecedor.
+  const [prop, cotP] = p.cotacao_id ? await Promise.all([
+    api.um('cotacao_propostas', `cotacao_id=eq.${p.cotacao_id}&vencedora=eq.true&select=*`).catch(() => null),
+    api.um('cotacoes', `id=eq.${p.cotacao_id}&select=numero`).catch(() => null)]) : [null, null];
+  itens = itens.map(i => ({ ...i }));
+  if (prop && itens.length === 1) {
+    const i0 = itens[0];
+    if (prop.itens_descricao) i0.descricao = prop.itens_descricao;
+    if (!(Number(i0.valor_unitario) > 0) && Number(i0.quantidade) > 0 && Number(prop.valor_total) > 0) {
+      i0.valor_unitario = Math.round(Number(prop.valor_total) / Number(i0.quantidade) * 100) / 100; i0._total = Number(prop.valor_total); }
+  }
   const comUnit = itens.some(i => Number(i.valor_unitario) > 0);
   const linhas = itens.map((i, k) => [String(k + 1), i.descricao || '', Number(i.quantidade || 0).toLocaleString('pt-BR'), i.unidade || '',
-    ...(comUnit ? [Number(i.valor_unitario) > 0 ? brl(i.valor_unitario) : '—', Number(i.valor_unitario) > 0 ? brl(Number(i.quantidade) * Number(i.valor_unitario)) : '—'] : [])]);
+    ...(comUnit ? [Number(i.valor_unitario) > 0 ? brl(i.valor_unitario) : '—', Number(i.valor_unitario) > 0 ? brl(i._total ?? Number(i.quantidade) * Number(i.valor_unitario)) : '—'] : [])]);
   linhas.push([{ content: 'Total do pedido', colSpan: comUnit ? 5 : 3, styles: { fontStyle: 'bold', halign: 'left' } }, { content: brl(ped.valor_total), colSpan: 1, styles: { fontStyle: 'bold', halign: 'right' } }]);
   const cab = ['Item', 'Descrição', 'Qtd.', 'Unid.', ...(comUnit ? ['Valor unit.', 'Total'] : [])];
   const colunas = comUnit ? { 0: { cellWidth: 12, halign: 'center' }, 2: { cellWidth: 16, halign: 'right' }, 3: { cellWidth: 16, halign: 'center' }, 4: { cellWidth: 28, halign: 'right' }, 5: { cellWidth: 30, halign: 'right' } }
@@ -899,13 +910,16 @@ async function pdfPedido(p, forn, itens, r) {
     assunto: `Pedido de compra — ${ped.numero}`,
     corpo: [
       'Prezado(a) Senhor(a),',
-      `Confirmamos a compra dos itens relacionados abaixo${r?.justificativa ? ` (${r.justificativa})` : ''}, conforme proposta aprovada.`,
+      prop ? `Confirmamos a compra dos itens relacionados abaixo, conforme a sua proposta aprovada${cotP?.numero ? ` na cotação ${cotP.numero}` : ''}${prop.validade ? ` (proposta válida até ${dataBR(prop.validade)})` : ''}.`
+        : `Confirmamos a compra dos itens relacionados abaixo${r?.justificativa ? ` (${r.justificativa})` : ''}, conforme proposta aprovada.`,
       { tabela: { cab, linhas, colunas } },
+      ...(prop && itens.length > 1 && prop.itens_descricao ? [{ negrito: 'Especificação da proposta aprovada' }, prop.itens_descricao] : []),
       { negrito: 'Condições' },
       { lista: [`Faturar para: ${E.razao_social}${E.cnpj ? ', CNPJ ' + fmtCNPJ(E.cnpj) : ''}${E.inscricao_estadual ? ', IE ' + E.inscricao_estadual : ''} — ${empresaEndereco(E) || '—'}.`,`Pagamento: ${ped.condicao_pagamento || '—'}${vParc.length ? ' — ' + vParc.map((v, k) => `${parc[k]} dias: ${brl(v)}`).join('; ') : ''}.`,
-        `Previsão de entrega: ${ped.previsao_entrega ? dataBR(ped.previsao_entrega) : 'a combinar'}.`,
+        `Previsão de entrega: ${ped.previsao_entrega ? dataBR(ped.previsao_entrega) : 'a combinar'}${prop?.prazo_entrega_dias != null ? ` (prazo da proposta: ${prop.prazo_entrega_dias} dia(s))` : ''}.`,
         `Local de entrega: ${ped.entrega_local || empresaEndereco(E) || '—'}.`,
         `Informar o número ${ped.numero} na nota fiscal e no boleto.`] },
+      ...(prop?.observacao ? [{ negrito: 'Observações da proposta' }, prop.observacao] : []),
       ...(ped.observacoes ? [{ negrito: 'Observações' }, ped.observacoes] : []),
       `Ficamos à disposição para qualquer esclarecimento${resp.email ? ` pelo e-mail ${resp.email}` : ''}.`,
     ],
