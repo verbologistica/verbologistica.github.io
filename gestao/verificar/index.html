@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verificar documento · Verbo Logística</title>
+<link rel="icon" href="../favicon.png">
+<meta name="robots" content="noindex">
+<style>
+  :root { --verde:#02654d; --verde2:#0b7d61; --ouro:#dda936; --texto:#252e35; --cinza:#6b7378; --linha:#d6dce0; --fundo:#f3f6f5; --ok:#e6f4ee; --erro:#fdecec; --errot:#a12a2a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--texto); background:var(--fundo); }
+  header { background:var(--verde); color:#fff; padding:22px 16px 18px; border-bottom:4px solid var(--ouro); }
+  header .in { max-width:720px; margin:0 auto; display:flex; align-items:center; gap:14px; }
+  header img { width:42px; height:42px; border-radius:8px; background:#fff; padding:4px; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.3px; }
+  header p { margin:2px 0 0; font-size:13px; opacity:.85; letter-spacing:2px; text-transform:uppercase; }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:12px; padding:20px; margin-bottom:16px; }
+  h2 { margin:0 0 6px; font-size:17px; }
+  .muted { color:var(--cinza); font-size:14px; line-height:1.45; }
+  form { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  input[type=text] { flex:1 1 220px; font-size:17px; padding:11px 12px; border:1px solid var(--linha); border-radius:8px; text-transform:uppercase; letter-spacing:1px; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  button, .arq { background:var(--verde); color:#fff; border:0; border-radius:8px; padding:11px 18px; font-size:15px; font-weight:600; cursor:pointer; }
+  button:hover, .arq:hover { background:var(--verde2); }
+  .arq { display:inline-block; }
+  .arq input { display:none; }
+  .res { border-radius:10px; padding:16px; margin-top:14px; display:none; }
+  .res.ok { display:block; background:var(--ok); border:1px solid #9fd3bd; }
+  .res.erro { display:block; background:var(--erro); border:1px solid #f0b4b4; color:var(--errot); }
+  .res h3 { margin:0 0 10px; font-size:16px; }
+  dl { display:grid; grid-template-columns: 150px 1fr; gap:6px 12px; margin:0; font-size:14px; }
+  dt { color:var(--cinza); }
+  dd { margin:0; font-weight:600; word-break:break-word; }
+  .hash { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12px; font-weight:400; }
+  footer { text-align:center; color:var(--cinza); font-size:12px; padding:0 16px 24px; }
+  @media (max-width:520px){ dl { grid-template-columns:1fr; } dt { margin-top:6px; } }
+</style>
+</head>
+<body>
+<header><div class="in"><img src="../apple-touch-icon.png" alt=""><div><h1>Verificar documento</h1><p>Verbo Logística</p></div></div></header>
+<main>
+  <div class="cartao">
+    <h2>1. Código de verificação</h2>
+    <p class="muted">Digite o código impresso no quadro "Assinado eletronicamente" do documento (exemplo: VG-12345-67890).</p>
+    <form id="f"><input type="text" id="cod" placeholder="VG-XXXXX-XXXXX" autocomplete="off" required><button>Verificar</button></form>
+    <div class="res" id="r1"></div>
+  </div>
+  <div class="cartao">
+    <h2>2. Conferir o arquivo (opcional)</h2>
+    <p class="muted">Envie o PDF que você recebeu para confirmar que ele é exatamente o arquivo assinado, sem nenhuma alteração. A conferência é feita no seu próprio navegador: o arquivo <b>não é enviado</b> para lugar nenhum.</p>
+    <label class="arq" style="margin-top:12px">Escolher PDF<input type="file" id="pdf" accept="application/pdf,.pdf"></label>
+    <div class="res" id="r2"></div>
+  </div>
+</main>
+<footer>Assinatura eletrônica simples registrada no sistema Verbo Gestão (MP 2.200-2/2001, art. 10, § 2º).</footer>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  let reg = null, cfg = null;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const TIPOS = { pedido: 'Pedido de compra' };
+  async function config() {
+    if (cfg) return cfg;
+    const t = await (await fetch('../api.js', { cache: 'no-cache' })).text();
+    cfg = { url: t.match(/SB_URL\s*=\s*'([^']+)'/)[1], key: t.match(/SB_KEY\s*=\s*'([^']+)'/)[1] };
+    return cfg;
+  }
+  async function verificar(codigo) {
+    const r1 = $('#r1'); r1.className = 'res'; reg = null;
+    codigo = codigo.trim().toUpperCase(); if (!codigo) return;
+    try {
+      const c = await config();
+      const resp = await fetch(c.url + '/rest/v1/rpc/verificar_assinatura', { method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_codigo: codigo }) });
+      if (!resp.ok) throw new Error('Serviço indisponível (' + resp.status + '). Tente novamente em instantes.');
+      reg = await resp.json();
+      if (!reg) { r1.className = 'res erro'; r1.innerHTML = '<h3>✗ Documento não encontrado</h3>Não existe documento assinado com o código <b>' + esc(codigo) + '</b>. Confira se foi digitado corretamente.'; return; }
+      const quando = new Date(reg.assinado_em).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo' });
+      r1.className = 'res ok';
+      r1.innerHTML = '<h3>✓ Documento autêntico, emitido pela Verbo Logística</h3><dl>'
+        + '<dt>Documento</dt><dd>' + esc((TIPOS[reg.tipo] || reg.tipo) + (reg.numero ? ' ' + reg.numero : '')) + '</dd>'
+        + '<dt>Assinado por</dt><dd>' + esc(reg.assinante) + (reg.cargo ? ' — ' + esc(reg.cargo) : '') + '</dd>'
+        + '<dt>Data e hora</dt><dd>' + esc(quando) + ' (horário de Brasília)</dd>'
+        + '<dt>Código</dt><dd>' + esc(reg.codigo) + '</dd>'
+        + '<dt>Impressão digital (SHA-256)</dt><dd class="hash">' + esc(reg.hash_sha256) + '</dd></dl>';
+      if ($('#pdf').files[0]) conferir($('#pdf').files[0]);
+    } catch (e) { r1.className = 'res erro'; r1.textContent = e.message; }
+  }
+  async function conferir(arq) {
+    const r2 = $('#r2'); r2.className = 'res';
+    if (!reg) { r2.className = 'res erro'; r2.textContent = 'Primeiro verifique o código do documento (passo 1).'; return; }
+    const buf = await arq.arrayBuffer();
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('');
+    if (h === reg.hash_sha256) { r2.className = 'res ok'; r2.innerHTML = '<h3>✓ Arquivo original, sem alterações</h3>O arquivo <b>' + esc(arq.name) + '</b> é exatamente o documento assinado com o código ' + esc(reg.codigo) + '.'; }
+    else { r2.className = 'res erro'; r2.innerHTML = '<h3>✗ Este arquivo não é o original assinado</h3>O arquivo <b>' + esc(arq.name) + '</b> é diferente do documento registrado com o código ' + esc(reg.codigo) + '. Ele pode ter sido alterado, ou ser outra via do documento. Em caso de dúvida, fale com a Verbo Logística.'; }
+  }
+  $('#f').addEventListener('submit', e => { e.preventDefault(); verificar($('#cod').value); });
+  $('#pdf').addEventListener('change', e => { if (e.target.files[0]) conferir(e.target.files[0]); });
+  const c = new URLSearchParams(location.search).get('c');
+  if (c) { $('#cod').value = c; verificar(c); }
+})();
+</script>
+</body>
+</html>
