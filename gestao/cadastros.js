@@ -148,13 +148,18 @@ function cpfValido(c) {
   return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);
 }
 const fmtCPF = c => { c = soDigitos(c); return c.length === 11 ? `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}` : c; };
-const fmtTel = t => { t = soDigitos(t); return t.length === 11 ? `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}` : t.length === 10 ? `(${t.slice(0, 2)}) ${t.slice(2, 6)}-${t.slice(6)}` : t; };
+// telefone de fora do Brasil: começa com "+" e o código do país (ex.: +1 555 123 4567); é gravado como "+15551234567"
+const telNorm = v => { const s = String(v || '').trim(), d = soDigitos(s); return s.startsWith('+') ? (d ? '+' + d : '') : d; };
+const fmtTelIntl = s => { const d = soDigitos(s); return d.startsWith('1') && d.length === 11 ? `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}` : '+' + d; };
+const fmtTel = t => { if (String(t || '').trim().startsWith('+')) return fmtTelIntl(t); t = soDigitos(t); return t.length === 11 ? `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}` : t.length === 10 ? `(${t.slice(0, 2)}) ${t.slice(2, 6)}-${t.slice(6)}` : t; };
 const nomePerfil = p => PERFIS.find(x => x[0] === p)?.[1] || p;
 
 function mascaras(raiz) {
   $('[name=cpf]', raiz)?.addEventListener('input', e => { const d = soDigitos(e.target.value).slice(0, 11);
     e.target.value = d.length > 9 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : d.length > 6 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}` : d.length > 3 ? `${d.slice(0, 3)}.${d.slice(3)}` : d; });
-  $('[name=telefone]', raiz)?.addEventListener('input', e => { const d = soDigitos(e.target.value).slice(0, 11);
+  $('[name=telefone]', raiz)?.addEventListener('input', e => {
+    if (e.target.value.trim().startsWith('+')) { const d = soDigitos(e.target.value).slice(0, 15); e.target.value = d.startsWith('1') && d.length === 11 ? fmtTelIntl('+' + d) : '+' + d; return; }   // número de fora do Brasil
+    const d = soDigitos(e.target.value).slice(0, 11);
     e.target.value = d.length > 10 ? fmtTel(d) : d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d; });
 }
 
@@ -256,7 +261,7 @@ function formUsuario(u, atuais, ccs, funcoes) {
       <label class="campo">Função *<input name="cargo" value="${esc(u?.cargo || '')}" list="lista-funcoes" required placeholder="Ex.: Motorista, Analista financeiro"></label>
       <label class="campo">Setor *<input name="setor" value="${esc(u?.setor || '')}" list="lista-setores" required></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, u?.centro_custo_id, 'Não informar')}</select></label>
-      <label class="campo">Telefone *<input name="telefone" value="${esc(fmtTel(u?.telefone))}" inputmode="tel" placeholder="(00) 00000-0000" required></label>
+      <label class="campo">Telefone *<input name="telefone" value="${esc(fmtTel(u?.telefone))}" inputmode="tel" placeholder="(00) 00000-0000 · fora do Brasil: +1 555 123 4567" required></label>
       <label class="campo largo">Chave Pix para reembolsos<input name="chave_pix" value="${esc(u?.chave_pix || '')}" placeholder="CPF, e-mail, telefone ou chave aleatória"></label>
       <div class="largo"><div class="muted" style="margin-bottom:6px">Perfis de acesso *</div>
         <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px">${PERFIS.map(([v, t, d]) => `<label class="check" style="align-items:flex-start"><input type="checkbox" name="p_${v}" ${atuais.includes(v) ? 'checked' : ''} ${v === 'administrador' && u?.id === estado.usuario.id ? 'disabled' : ''}>
@@ -343,7 +348,7 @@ function validarUsuario(r, todos, id) {
   const perfis = PERFIS.map(p => p[0]).filter(p => r['p_' + p]);
   if (!cpfValido(r.cpf)) return 'CPF inválido. Confira os números.';
   if (todos.some(x => x.cpf === soDigitos(r.cpf) && x.id !== id)) return 'Já existe um usuário com este CPF.';
-  if (soDigitos(r.telefone).length < 10) return 'Telefone incompleto: informe DDD e número.';
+  if (soDigitos(r.telefone).length < (String(r.telefone).trim().startsWith('+') ? 8 : 10)) return 'Telefone incompleto: informe DDD e número (de fora do Brasil: comece com + e o código do país).';
   if (!perfis.length) return 'Marque pelo menos um perfil de acesso.';
   if (!r.login_cpf && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(r.email || '').trim())) return 'Informe o e-mail ou marque "entra com o CPF".';
   if (!r.login_cpf && ehLoginCPF(r.email)) return 'Esse endereço é reservado ao login por CPF. Marque "entra com o CPF".';
@@ -393,11 +398,11 @@ rota('/config/usuarios', async tela => {
       const novo = await api.um('usuarios', `email=eq.${encodeURIComponent(email)}`);
       if (!novo) throw new Error('O convite foi enviado, mas o cadastro não apareceu. Atualize a página.');
       await api.alterar('usuarios', `id=eq.${novo.id}`, { nome: r.nome, cpf: soDigitos(r.cpf), cargo: r.cargo, setor: r.setor,
-        centro_custo_id: r.cc || null, telefone: soDigitos(r.telefone), chave_pix: r.chave_pix || null, ativo: true, menus: menusEscolhidos(r) });
+        centro_custo_id: r.cc || null, telefone: telNorm(r.telefone), chave_pix: r.chave_pix || null, ativo: true, menus: menusEscolhidos(r) });
       await salvarPerfis(novo.id, PERFIS.map(p => p[0]).filter(p => r['p_' + p]), []);
       if (r.colab_id) await api.alterar('colaboradores', `id=eq.${r.colab_id}&usuario_id=is.null`, { usuario_id: novo.id }).catch(() => null);
       delete estado.cache.usuarios; aviso('Usuário cadastrado.');
-      await enviarAcesso({ ...novo, nome: r.nome, telefone: soDigitos(r.telefone), email }, !r.login_cpf ? true : 'cpf'); navegar();
+      await enviarAcesso({ ...novo, nome: r.nome, telefone: telNorm(r.telefone), email }, !r.login_cpf ? true : 'cpf'); navegar();
     } catch (err) { falha(err); }
   };
 
@@ -420,7 +425,7 @@ rota('/config/usuarios', async tela => {
           aviso(r.login_cpf ? `Agora ${u.nome.split(' ')[0]} entra com o CPF. A senha continua a mesma.` : `E-mail corrigido para ${novoEmail}. Envie o acesso de novo.`);
         }
         await api.alterar('usuarios', `id=eq.${u.id}`, { nome: r.nome, cpf: soDigitos(r.cpf), cargo: r.cargo, setor: r.setor,
-          centro_custo_id: r.cc || null, telefone: soDigitos(r.telefone), chave_pix: r.chave_pix || null, menus: menusEscolhidos(r) });
+          centro_custo_id: r.cc || null, telefone: telNorm(r.telefone), chave_pix: r.chave_pix || null, menus: menusEscolhidos(r) });
         const sel = PERFIS.map(p => p[0]).filter(p => r['p_' + p] || (p === 'administrador' && u.id === estado.usuario.id && atuais.includes(p)));
         await salvarPerfis(u.id, sel, atuais);
         if (r.colab_id) await api.alterar('colaboradores', `id=eq.${r.colab_id}&usuario_id=is.null`, { usuario_id: u.id }).catch(() => null);
@@ -432,7 +437,8 @@ rota('/config/usuarios', async tela => {
 });
 
 // ----- Enviar o link de acesso pelo WhatsApp (sem depender do e-mail) -----
-const foneWhats = t => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10 || d.length === 11) d = '55' + d; return d.length >= 12 ? d : ''; };
+const foneWhats = t => { let d = String(t || '').replace(/\D/g, ''); if (String(t || '').trim().startsWith('+')) return d.length >= 8 ? d : '';   // de fora do Brasil: já tem o código do país
+  if (d.length === 10 || d.length === 11) d = '55' + d; return d.length >= 12 ? d : ''; };
 async function enviarAcesso(u, recemCriado) {
   let link;
   try { const r = await api.acessoUsuario('link', u.id); link = api.linkAcessoDe(r.token); }
@@ -622,7 +628,7 @@ rota('/perfil', async tela => {
       <div class="largo"><button class="btn">Trocar senha</button></div></form>`;
   mascaras(tela);
   $('#f-perfil').onsubmit = async e => { e.preventDefault(); const d = formDados(e.target);
-    try { const [n] = await api.alterar('usuarios', `id=eq.${u.id}`, { nome: d.nome, telefone: soDigitos(d.telefone) || null, chave_pix: d.chave_pix || null });
+    try { const [n] = await api.alterar('usuarios', `id=eq.${u.id}`, { nome: d.nome, telefone: telNorm(d.telefone) || null, chave_pix: d.chave_pix || null });
           Object.assign(estado.usuario, n); aviso('Perfil salvo.'); navegar(); } catch (err) { falha(err); } };
   $('#f-senha2').onsubmit = async e => { e.preventDefault(); const d = formDados(e.target);
     if (d.s1 !== d.s2) return aviso('As senhas não são iguais.', true);
