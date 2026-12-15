@@ -43,6 +43,7 @@ rota('/operacao/abastecimentos', async tela => {
     <div class="acoes">${editaAbast() ? '<a class="btn prim" href="#/operacao/abastecimentos/novo">+ Lançar abastecimento</a>' : ''}<button class="btn" id="ab-link">📲 Link do app</button></div></div>${abasAbast(aba)}`;
   if (aba === 'faturas') return abaFaturas(tela, topo);
   if (aba === 'app') return abaApp(tela, topo);
+  if (aba === 'painel' && typeof abPainelDash === 'function') return abPainelDash(tela, topo);
   const de = estado.params.get('de') || somaDias(hojeISO(), -365);
   const ls = await api.listar('v_abastecimentos', `data=gte.${de}&order=data_hora.desc&limit=3000`);
   if (aba === 'painel') return abaPainel(tela, topo, ls.filter(a => a.status !== 'cancelado'));
