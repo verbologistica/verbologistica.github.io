@@ -147,10 +147,7 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
       <div id="whoEdit">
         <label class="f"><span>Nome completo <em>*</em></span>
           <select class="in" id="selMot"></select></label>
-        <div class="newbox" id="newMot" hidden>
-          <input class="in" id="inMot" placeholder="Digite seu nome completo" autocapitalize="words">
-          <small>Seu nome fica cadastrado. Nas próximas vezes é só selecionar.</small>
-        </div>
+        <small style="display:block;margin-top:6px;color:var(--muted,#667)">Seu nome não aparece? Peça ao escritório para conferir seu cadastro.</small>
       </div>
     </section>
 
@@ -171,14 +168,13 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
       <h2>Abastecimento</h2>
       <div class="row2">
         <label class="f"><span>Data <em>*</em></span><input class="in" type="date" id="inData"></label>
-        <label class="f"><span>Hodômetro (km) <em>*</em></span><input class="in num" id="inKm" inputmode="numeric" placeholder="Km do painel"></label>
+        <label class="f"><span>Hora <em>*</em></span><input class="in" type="time" id="inHora"></label>
       </div>
+      <label class="f"><span>Hodômetro (km) <em>*</em></span><input class="in num" id="inKm" inputmode="numeric" placeholder="Km do painel"></label>
       <label class="f"><span>Posto <em>*</em></span>
         <select class="in" id="selPosto"></select></label>
-      <div class="newbox" id="newPosto" hidden style="margin-bottom:12px">
-        <input class="in" id="inPosto" placeholder="Nome do posto e cidade (ex.: Posto Rota 364 – Cuiabá)" autocapitalize="words">
-        <small>O posto fica cadastrado para as próximas vezes.</small>
-      </div>
+      <p class="payhint" style="margin:-4px 0 10px">Posto não aparece na lista? Peça ao escritório para cadastrar antes de lançar.</p>
+      <label class="f"><span>Motivo do abastecimento <em>*</em></span><input class="in" id="inMotivo" maxlength="120" placeholder="Ex.: rota Três Lagoas, completar antes da viagem" autocapitalize="sentences"></label>
       <div class="f"><span>Combustível <em>*</em></span>
         <div class="chips" id="chips" role="radiogroup" aria-label="Tipo de combustível"></div>
         <label class="f" id="fLub" hidden style="margin-top:10px"><span>Tipo de lubrificante <em>*</em></span><input class="in" id="inLub" maxlength="120" placeholder="Ex.: óleo de motor 15W40, óleo hidráulico, graxa, fluido de freio"></label></div>
@@ -191,7 +187,7 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
       <label class="f"><span>Valor Total do abastecimento R$ <em>*</em></span><input class="in num" id="inValor" inputmode="decimal" placeholder="0,00"></label>
       <p class="payhint" style="margin:-4px 0 8px">Digite o <b>valor total pago</b> (o que aparece no cupom), não o preço do litro.</p>
       <div class="row2">
-        <label class="f"><span>Litros <em>*</em></span><input class="in num" id="inLitros" inputmode="decimal" placeholder="0,000"></label>
+        <label class="f"><span>Litros <em>*</em></span><input class="in num" id="inLitros" inputmode="decimal" placeholder="0,000" maxlength="9"></label>
         <label class="f"><span>Valor unitário (R$/L)</span><input class="in num auto" id="inUnit" readonly tabindex="-1" placeholder="automático"></label>
       </div>
       <div class="calc" id="calc" hidden><span></span><b></b></div>
@@ -282,8 +278,8 @@ async function baixarCadastros(){
     // mantém os itens criados no aparelho e ainda não enviados
     const pend=await filaAll();
     const keep={m:pend.map(p=>p.rec.motorista),p:pend.map(p=>p.rec.posto),v:pend.map(p=>({placa:p.rec.placa,modelo:p.rec.modelo}))};
-    CAD={motoristas:j.motoristas||[],veiculos:j.veiculos||[],postos:j.postos||[]};
-    keep.m.forEach(v=>addLocal("m",v));keep.p.forEach(v=>addLocal("p",v));keep.v.forEach(v=>addLocal("v",v));
+    CAD={versao:j.versao||1,motoristas:j.motoristas||[],veiculos:j.veiculos||[],postos:j.postos||[]};
+    keep.v.forEach(v=>addLocal("v",v));
     ls("verbo.cad",CAD);renderSelects();
   }catch(e){}
 }
@@ -292,22 +288,24 @@ async function baixarCadastros(){
 const sortPt=a=>[...a].sort((x,y)=>String(x).localeCompare(String(y),"pt-BR"));
 function fill(sel,opts,ph,novoTxt){
   const v=sel.value;
-  sel.innerHTML=`<option value="">${ph}</option>`+opts.map(o=>`<option value="${esc(o.v)}">${esc(o.t)}</option>`).join("")+`<option value="${NOVO}">＋ ${novoTxt}</option>`;
+  sel.innerHTML=`<option value="">${ph}</option>`+opts.map(o=>`<option value="${esc(o.v)}">${esc(o.t)}</option>`).join("")+(novoTxt?`<option value="${NOVO}">＋ ${novoTxt}</option>`:"");
   if([...sel.options].some(o=>o.value===v))sel.value=v;
 }
 function renderSelects(){
-  fill($("#selMot"),sortPt(CAD.motoristas).map(n=>({v:n,t:n})),"Selecione seu nome","Meu nome não está na lista");
+  fill($("#selMot"),sortPt(CAD.motoristas).map(n=>({v:n,t:n})),"Selecione seu nome",null);
   fill($("#selPlaca"),[...CAD.veiculos].sort((a,b)=>a.placa.localeCompare(b.placa)).map(x=>({v:x.placa,t:fmtPlaca(x.placa)+(x.modelo?" · "+x.modelo:"")})),"Selecione a placa","Cadastrar nova placa");
-  fill($("#selPosto"),sortPt(CAD.postos).map(n=>({v:n,t:n})),"Selecione o posto","Cadastrar novo posto");
+  fill($("#selPosto"),sortPt(CAD.postos).map(n=>({v:n,t:n})),"Selecione o posto",null);
+  {const n=ls("verbo.motorista");if(n&&CAD.versao>=2&&!CAD.motoristas.includes(n)){try{localStorage.removeItem("verbo.motorista")}catch(e){}renderWho()}}
   restoreLast();
 }
 const fmtPlaca=p=>{p=placaN(p);return p.length===7?p.slice(0,3)+"-"+p.slice(3):p};
 function bindNovo(sel,box,focus){
   sel.addEventListener("change",()=>{box.hidden=sel.value!==NOVO;if(sel.value===NOVO)setTimeout(()=>focus.focus(),30);onPlaca()});
 }
-bindNovo($("#selMot"),$("#newMot"),$("#inMot"));
 bindNovo($("#selPlaca"),$("#newPlaca"),$("#inPlaca"));
-bindNovo($("#selPosto"),$("#newPosto"),$("#inPosto"));
+function mascLit(el){el.addEventListener("input",()=>{const d=el.value.replace(/\D/g,"").replace(/^0+(?=\d)/,"").slice(0,7);if(!d){el.value="";return}const n=Number(d)/1000;el.value=n.toLocaleString("pt-BR",{minimumFractionDigits:3,maximumFractionDigits:3});el.dispatchEvent(new Event("lit"))})}
+mascLit($("#inLitros"));mascLit($("#inArlaL"));
+const agoraHM=()=>{const d=new Date();return pad(d.getHours())+":"+pad(d.getMinutes())};
 function onPlaca(){
   const v=$("#selPlaca").value;const x=CAD.veiculos.find(c=>c.placa===v);
   $("#lblModelo").hidden=!(x&&x.modelo);$("#outModelo").value=x?.modelo||"";
@@ -371,7 +369,7 @@ $("#fCam").addEventListener("change",onFoto);$("#fGal").addEventListener("change
 $("#pRm").onclick=()=>{FOTO=null;$("#prev").hidden=true;$("#pBtns").hidden=false};
 
 /* ---------- Salvar ---------- */
-$("#inData").value=hoje();$("#inData").max=hoje();
+$("#inData").value=hoje();$("#inData").max=hoje();$("#inHora").value=agoraHM();
 $("#frm").addEventListener("submit",async e=>{
   e.preventDefault();
   document.querySelectorAll(".bad").forEach(x=>x.classList.remove("bad"));
@@ -379,8 +377,7 @@ $("#frm").addEventListener("submit",async e=>{
   let first=null;const mark=(el,msg)=>{bad(el);errs.push(msg);first=first||el};
   // condutor
   let mot=$("#selMot").value;
-  if(mot===NOVO){mot=nomeFmt($("#inMot").value);if(mot.split(" ").length<2)mark($("#inMot"),"Informe seu nome completo (nome e sobrenome).")}
-  else if(!mot)mark($("#selMot"),"Selecione seu nome.");
+  if(!mot||mot===NOVO)mark($("#selMot"),"Selecione seu nome na lista.");
   // placa
   let placa=$("#selPlaca").value,modelo="";
   if(placa===NOVO){placa=placaN($("#inPlaca").value);modelo=$("#inModelo").value.trim().replace(/\s+/g," ");
@@ -390,10 +387,13 @@ $("#frm").addEventListener("submit",async e=>{
   else modelo=CAD.veiculos.find(x=>x.placa===placa)?.modelo||"";
   // posto
   let posto=$("#selPosto").value;
-  if(posto===NOVO){posto=$("#inPosto").value.trim().replace(/\s+/g," ");if(posto.length<3)mark($("#inPosto"),"Informe o nome do posto.")}
-  else if(!posto)mark($("#selPosto"),"Selecione o posto.");
-  const data=$("#inData").value;
+  if(!posto||posto===NOVO)mark($("#selPosto"),"Selecione o posto na lista.");
+  const data=$("#inData").value,hora=$("#inHora").value;
   if(!data||data>hoje())mark($("#inData"),"Informe uma data válida (não pode ser futura).");
+  if(!/^\d\d:\d\d/.test(hora||""))mark($("#inHora"),"Informe a hora do abastecimento.");
+  else if(data&&new Date(data+"T"+hora.slice(0,5)+":00")>new Date(Date.now()+15*60000))mark($("#inHora"),"A data e hora não podem estar no futuro.");
+  const motivo=$("#inMotivo").value.trim().replace(/\s+/g," ");
+  if(motivo.length<3)mark($("#inMotivo"),"Informe brevemente o motivo do abastecimento.");
   const comb=document.querySelector("input[name=comb]:checked")?.value;
   if(!comb){$("#chips").classList.add("bad");errs.push("Escolha o combustível.");first=first||$("#chips")}
   const lub=comb==="Lubrificantes"?$("#inLub").value.trim():"";
@@ -417,7 +417,7 @@ $("#frm").addEventListener("submit",async e=>{
   const er=$("#err");
   if(errs.length){er.hidden=false;er.textContent=errs[0]+(errs.length>1?` (+${errs.length-1})`:"");first?.scrollIntoView({behavior:"smooth",block:"center"});return}
   er.hidden=true;
-  const rec={id:uid(),data,motorista:mot,placa,modelo,posto,combustivel:comb,...(lub?{lubrificante:lub}:{}),pagamento:pag,litros:Math.round(litros*1000)/1000,valor:Math.round(valor*100)/100,km,obs:$("#inObs").value.trim(),criadoEm:new Date().toISOString()};
+  const rec={id:uid(),data,hora:hora.slice(0,5),motivo,motorista:mot,placa,modelo,posto,combustivel:comb,...(lub?{lubrificante:lub}:{}),pagamento:pag,litros:Math.round(litros*1000)/1000,valor:Math.round(valor*100)/100,km,obs:$("#inObs").value.trim(),criadoEm:new Date().toISOString()};
   const btn=$("#btnSave");btn.disabled=true;btn.textContent="Salvando…";
   try{
     await filaAdd({rec,foto:{b64:FOTO.split(",")[1],mime:"image/jpeg"},tentativas:0});
@@ -428,8 +428,8 @@ $("#frm").addEventListener("submit",async e=>{
   document.querySelectorAll("input[name=pag]").forEach(r=>r.checked=false);$("#payhint").hidden=true;
   const h=ls("verbo.hist")||[];if(arla)h.unshift({...rec,id:rec.id+"-arla",combustivel:"ARLA 32",litros:arla.litros,valor:arla.valor,st:"pend"});h.unshift({...rec,st:"pend"});ls("verbo.hist",h.slice(0,40));
   // limpa para o próximo
-  ["#inArlaL","#inArlaV","#inLitros","#inValor","#inKm","#inObs","#inMot","#inPlaca","#inModelo","#inPosto","#inLub"].forEach(s=>$(s).value="");
-  ["#newMot","#newPlaca","#newPosto"].forEach(s=>$(s).hidden=true);
+  ["#inArlaL","#inArlaV","#inLitros","#inValor","#inKm","#inObs","#inMotivo","#inPlaca","#inModelo","#inLub"].forEach(s=>$(s).value="");
+  ["#newPlaca"].forEach(s=>$(s).hidden=true);$("#inHora").value=agoraHM();
   $("#selPosto").value="";$("#selPlaca").value="";$("#selMot").value="";$("#ckArla").checked=false;$("#boxArla").hidden=true;FOTO=null;$("#prev").hidden=true;$("#pBtns").hidden=false;$("#inData").value=hoje();
   renderSelects();renderWho();calc();renderHist();
   btn.disabled=false;btn.textContent="Salvar abastecimento";
