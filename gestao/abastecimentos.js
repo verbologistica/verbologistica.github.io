@@ -316,6 +316,7 @@ async function abaApp(tela, topo) {
 // ===================== Detalhe =====================
 rota('/operacao/abastecimentos/ver/:id', async (tela, id) => {
   const a = await api.um('v_abastecimentos', `id=eq.${id}`);
+  if (a && a.motivo === undefined) { const m = await api.um('abastecimentos', `id=eq.${id}&select=motivo`).catch(() => null); a.motivo = m?.motivo ?? null; }
   if (!a) { tela.innerHTML = '<div class="cartao vazio">Abastecimento não encontrado.</div>'; return; }
   const ed = editaAbast() && a.status !== 'cancelado';
   const anx = await api.listar('anexos', `entidade=eq.abastecimento&entidade_id=eq.${id}&cancelado_em=is.null&order=enviado_em`).catch(() => []);
@@ -325,7 +326,7 @@ rota('/operacao/abastecimentos/ver/:id', async (tela, id) => {
     ${a.alerta && a.status !== 'cancelado' ? `<div class="cartao" style="border-left:4px solid ${a.conferido_em ? 'var(--verde)' : 'var(--vermelho)'}"><b>${a.conferido_em ? '✔ Conferido' : '⚠️ Para conferir'}</b><p style="margin:.4em 0 0">${esc(a.alerta)}</p>${a.conferido_em ? `<p class="muted" style="margin:.4em 0 0">${esc(a.conferencia_obs || '')} · ${dataHoraBR(a.conferido_em)}</p>` : ''}</div>` : ''}
     <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
       <div class="cartao"><div class="form">${[['Data', dataHoraBR(a.data_hora)], ['Motorista', a.motorista + (a.motorista_nome && a.motorista_nome.toLowerCase() !== (a.motorista || '').toLowerCase() ? ` (no app: ${a.motorista_nome})` : '')],
-        ['Veículo', [a.placa, a.modelo].filter(Boolean).join(' · ')], ['Posto', a.posto], ['Combustível', combTxt(a)], ['Litros', lt(a.litros)], ['Preço por litro', brl3(a.preco_litro)], ['Valor', brl(a.valor_total)],
+        ['Veículo', [a.placa, a.modelo].filter(Boolean).join(' · ')], ['Posto', a.posto], ['Motivo do abastecimento', a.motivo], ['Combustível', combTxt(a)], ['Litros', lt(a.litros)], ['Preço por litro', brl3(a.preco_litro)], ['Valor', brl(a.valor_total)],
         ['Hodômetro', a.km != null ? a.km.toLocaleString('pt-BR') + ' km' : '—'], ['Desde o anterior', a.km_rodado ? `${a.km_rodado.toLocaleString('pt-BR')} km · ${n2(a.km_l)} km/L` : '—'],
         ['Observação do motorista', a.observacao], ['Registrado no celular', dataHoraBR(a.registrado_no_celular_em)], ['Cancelamento', a.motivo_cancelamento]]
         .filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => `<div><div class="muted">${k}</div><b>${esc(x)}</b></div>`).join('')}</div></div>
@@ -418,15 +419,16 @@ rota('/operacao/abastecimentos/novo', async tela => {
     <form class="cartao" id="f-ab"><div class="form">
       <label class="campo">Data *<input type="date" name="data" required value="${hojeISO()}" max="${hojeISO()}"></label>
       <label class="campo">Hora *<input type="time" name="hora" required></label>
-      <label class="campo largo">Motorista *<input name="motorista" required list="dl-mot" autocomplete="off"><datalist id="dl-mot">${cads.motoristas.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+      <label class="campo largo">Motorista *<select name="motorista" required><option value="">Selecione o colaborador</option>${cads.motoristas.map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="campo">Placa *<input name="placa" required list="dl-pl" autocomplete="off"><datalist id="dl-pl">${cads.veiculos.map(v => `<option value="${esc(v.placa)}">${esc(v.modelo || '')}</option>`).join('')}</datalist></label>
-      <label class="campo">Posto *<input name="posto" required list="dl-po" autocomplete="off"><datalist id="dl-po">${cads.postos.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+      <label class="campo">Posto *<select name="posto" required><option value="">Selecione o posto cadastrado</option>${cads.postos.map(n => `<option>${esc(n)}</option>`).join('')}</select><small class="muted">Não está na lista? Cadastre em Fornecedores (categoria Posto de combustível, "Aparece no app").</small></label>
+      <label class="campo largo">Motivo do abastecimento *<input name="motivo" required maxlength="120" placeholder="Ex.: rota Três Lagoas, completar antes da viagem"></label>
       <label class="campo">Combustível<select name="combustivel">${COMBUST.map(c => `<option>${c}</option>`).join('')}</select></label>
       ${htmlLub()}
-      <label class="campo">Litros *<input name="litros" required inputmode="decimal"></label>
+      <label class="campo">Litros *<input name="litros" required inputmode="decimal" placeholder="0,000"></label>
       <label class="campo">Valor (R$) *<input name="valor" required inputmode="decimal"></label>
       <label class="check largo" id="ab-arla-ck"><input type="checkbox" name="com_arla"> Também abasteceu ARLA 32 no mesmo cupom (lance acima só o diesel)</label>
-      <div class="largo form" id="ab-arla" hidden style="padding:0"><label class="campo">Litros de ARLA *<input name="arla_litros" inputmode="decimal"></label><label class="campo">Valor do ARLA (R$) *<input name="arla_valor" inputmode="decimal"></label></div>
+      <div class="largo form" id="ab-arla" hidden style="padding:0"><label class="campo">Litros de ARLA *<input name="arla_litros" inputmode="decimal" placeholder="0,000"></label><label class="campo">Valor do ARLA (R$) *<input name="arla_valor" inputmode="decimal"></label></div>
       <label class="campo">Hodômetro (km)<input name="km" inputmode="numeric"></label>
       <label class="campo">Quem pagou *<select name="pagamento" required><option value="">—</option><option>Empresa</option><option value="Reembolso">Motorista (reembolso)</option></select></label>
       <label class="campo largo">Foto do cupom<input type="file" name="arquivos" accept="image/*,application/pdf"></label>
@@ -434,9 +436,13 @@ rota('/operacao/abastecimentos/novo', async tela => {
       <div class="acoes"><button class="btn prim">Salvar</button><a class="btn" href="#/operacao/abastecimentos">Cancelar</a></div></form>`;
   ligarLub($('#f-ab'));
   { const f = $('#f-ab'), sinc = () => { const d = /^Diesel/.test(f.combustivel.value); $('#ab-arla-ck').hidden = !d; if (!d) f.com_arla.checked = false; $('#ab-arla').hidden = !f.com_arla.checked; };
-    f.combustivel.addEventListener('change', sinc); f.com_arla.addEventListener('change', sinc); sinc(); }
+    f.combustivel.addEventListener('change', sinc); f.com_arla.addEventListener('change', sinc); sinc();
+    [f.litros, f.arla_litros].forEach(el => el.addEventListener('input', () => { const dg = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 7); el.value = dg ? (Number(dg) / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : ''; })); }
   $('#f-ab').onsubmit = async e => { e.preventDefault(); const d = formDados(e.target);
     if (ehLub(d.combustivel) && (d.lubrificante || '').trim().length < 3) return aviso('Descreva o tipo de lubrificante.', true);
+    if (!d.motorista) return aviso('Selecione o motorista na lista.', true);
+    if (!d.posto) return aviso('Selecione o posto na lista.', true);
+    if ((d.motivo || '').trim().length < 3) return aviso('Informe brevemente o motivo do abastecimento.', true);
     const placa = d.placa.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(placa)) return aviso('Placa inválida (ABC1D23 ou ABC1234).', true);
     const litros = num(d.litros), valor = num(d.valor);
@@ -448,14 +454,14 @@ rota('/operacao/abastecimentos/novo', async tela => {
       const dh = new Date(d.data + 'T' + d.hora.slice(0, 5) + ':00-03:00');
       if (dh > new Date()) return aviso('A data e hora do abastecimento não podem estar no futuro.', true);
       const [x] = await api.inserir('abastecimentos', { data_hora: dh.toISOString(), motorista_nome: d.motorista.trim(), placa, posto_nome: d.posto.trim(), combustivel: d.combustivel, lubrificante_tipo: ehLub(d.combustivel) ? d.lubrificante.trim() : null,
-        litros, valor_total: valor, km: d.km ? Number(String(d.km).replace(/\D/g, '')) : null, observacao: d.obs || null, forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
+        litros, valor_total: valor, km: d.km ? Number(String(d.km).replace(/\D/g, '')) : null, observacao: d.obs || null, motivo: d.motivo.trim(), forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
       if (d.arquivos?.length) {
         await anexar('abastecimento', x.id, d.arquivos);
         const ab = await api.um('abastecimentos', `id=eq.${x.id}&select=reembolso_id`);
         if (ab?.reembolso_id) await anexar('reembolso', ab.reembolso_id, d.arquivos);
       }
       if (arla) { const [y] = await api.inserir('abastecimentos', { data_hora: dh.toISOString(), motorista_nome: d.motorista.trim(), placa, posto_nome: d.posto.trim(), combustivel: 'ARLA 32', litros: arla.litros, valor_total: arla.valor, km: null,
-          observacao: `ARLA do mesmo cupom do diesel ${x.numero || ''}` + (d.obs ? ' · ' + d.obs : ''), forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
+          observacao: `ARLA do mesmo cupom do diesel ${x.numero || ''}` + (d.obs ? ' · ' + d.obs : ''), motivo: d.motivo.trim(), forma_pagamento: d.pagamento === 'Empresa' ? 'faturado' : 'motorista', origem: 'sistema' });
         if (d.arquivos?.length) { await anexar('abastecimento', y.id, d.arquivos); const ay = await api.um('abastecimentos', `id=eq.${y.id}&select=reembolso_id`); if (ay?.reembolso_id) await anexar('reembolso', ay.reembolso_id, d.arquivos); }
         aviso(`Abastecimentos ${x.numero || ''} (diesel) e ${y.numero || ''} (ARLA) lançados.`); location.hash = '#/operacao/abastecimentos/ver/' + x.id; return; }
       aviso(`Abastecimento ${x.numero || ''} lançado.`); location.hash = '#/operacao/abastecimentos/ver/' + x.id;
