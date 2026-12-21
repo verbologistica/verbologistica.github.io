@@ -964,14 +964,17 @@ function vgHtmlBeneficios(v) {
     ${v.premiacao?.tem ? `<p><b>Premiação por metas (${esc(v.premiacao.periodicidade || '')}):</b> ${esc(v.premiacao.criterio || '')}${v.premiacao.valor_ref ? ` · referência ${brl(v.premiacao.valor_ref)}` : ''}</p>` : ''}
     ${vgHtmlCusto(v.custo_estimado)}`;
 }
+// dias trabalhados por mês (média) a partir da escala: 5x2 → 22, 6x1 → 26, 4x2 → 20, 12x36 → 15
+function vgDiasEscala(t) { const m = String(t || '').match(/(\d{1,2})\s*[x×]\s*(\d{1,2})/i); if (!m) return null; const a = +m[1], b = +m[2];
+  if (a === 12 && b === 36) return 15; if (a === 24 && b === 48) return 10; return a && b ? Math.round(30.4 * a / (a + b)) : null; }
 async function vgEditorBeneficios(f, v, cargo) {
   let E = await api.rpc('encargos_estimativa').catch(() => null) || ENC_PADRAO;
-  const lista = $('#ben-lista', f);
+  const lista = $('#ben-lista', f), escalaAtual = () => f.escala?.value ?? v?.escala, diasPadrao = () => vgDiasEscala(escalaAtual()) || E.dias_mes || 22;
   const linha = (b = {}) => `<div class="ben-linha" data-ben>
     <label class="campo">Benefício<select name="_bt" data-sem-outro>${VG_BENEF.map(t => `<option ${t === (b.tipo || 'Vale-transporte') ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="campo">Empresa paga (R$)<input name="_be" inputmode="decimal" value="${b.empresa != null ? String(b.empresa).replace('.', ',') : ''}"></label>
     <label class="campo">Base<select name="_bb"><option value="mensal" ${b.base !== 'dia' ? 'selected' : ''}>por mês</option><option value="dia" ${b.base === 'dia' ? 'selected' : ''}>por dia trabalhado</option></select></label>
-    <label class="campo" data-dias ${b.base === 'dia' ? '' : 'hidden'}>Dias/mês<input name="_bd" inputmode="numeric" value="${b.dias || E.dias_mes || 22}"></label>
+    <label class="campo" data-dias ${b.base === 'dia' ? '' : 'hidden'} title="Média de dias trabalhados no mês pela escala. Serve só para estimar o custo da vaga: o pagamento segue os dias trabalhados de fato.">Dias/mês (média da escala)<input name="_bd" inputmode="numeric" value="${b.dias || diasPadrao()}" ${b.dias ? '' : 'data-auto="1"'}></label>
     <label class="campo">Desconto do colaborador (R$/mês)<input name="_bc" inputmode="decimal" value="${b.colaborador ? String(b.colaborador).replace('.', ',') : ''}" placeholder="0 = não desconta"></label>
     <label class="campo">${b.tipo === 'Outro' ? 'Qual benefício? *' : 'Obs.'}<input name="_bo" value="${esc(b.obs || '')}" placeholder="Operadora, plano, linha…"></label>
     <button type="button" class="btn peq perigo" data-ben-rm title="Remover">✕</button><div class="muted ben-dica" style="flex-basis:100%"></div></div>`;
@@ -986,6 +989,7 @@ async function vgEditorBeneficios(f, v, cargo) {
       else if (['Plano de saúde', 'Plano odontológico'].includes(b.tipo)) d.textContent = b.colaborador ? 'Desconto de plano só com autorização prévia e escrita do colaborador (Súmula 342 TST).' : '';
       else if (b.tipo === 'Diária de viagem' || b.tipo === 'Ajuda de custo') d.textContent = 'Confira a convenção coletiva: diárias e ajuda de custo não integram o salário quando pagas para despesas de trabalho (CLT art. 457 §2º).';
       else d.textContent = b.tipo === 'Outro' ? 'Escreva o nome do benefício no último campo.' : '';
+      if (b.base === 'dia') d.insertAdjacentHTML('beforeend', `${d.innerHTML ? '<br>' : ''}Por dia trabalhado: ${b.dias} dias é ${vgDiasEscala(escalaAtual()) ? `a <b>média da escala ${esc(escalaAtual())}</b>` : 'uma <b>média padrão</b> (escreva a escala da vaga como 5x2, 6x1 ou 12x36 para o sistema calcular)'}, só para estimar o custo da vaga. O valor pago de fato segue os dias trabalhados em cada mês (folgas, faltas e férias descontam).`);
       const lb = $('[name=_bo]', el).closest('label'); if (lb?.firstChild?.nodeType === 3) lb.firstChild.textContent = b.tipo === 'Outro' ? 'Qual benefício? *' : 'Obs.'; });
     $('#c-jur-ben', f).hidden = !its.some(b => b.colaborador > 0);
     $('#c-prem', f).hidden = !f.prem_tem.checked;
@@ -1007,6 +1011,8 @@ async function vgEditorBeneficios(f, v, cargo) {
   lista.innerHTML = ini.map(linha).join('');
   $('#ben-mais', f).onclick = () => { lista.insertAdjacentHTML('beforeend', linha({ tipo: VG_BENEF.find(t => !ler().some(b => b.tipo === t)) })); ligar(); atualizar(); };
   f.salario_ofertado.addEventListener('input', atualizar); f.prem_tem.addEventListener('change', atualizar);
+  lista.addEventListener('input', e => { if (e.target.name === '_bd') delete e.target.dataset.auto; });   // digitado à mão: não segue mais a escala
+  f.escala?.addEventListener('input', () => { $$('[name=_bd][data-auto]', lista).forEach(i => (i.value = diasPadrao())); atualizar(); });
   ligar(); atualizar();
   return { itens: ler, custo: () => vgCalcularCusto(num(f.salario_ofertado.value) || 0, ler(), E) };
 }
