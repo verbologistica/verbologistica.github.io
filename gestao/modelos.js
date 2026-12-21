@@ -139,19 +139,20 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
     const w = window.open('', '_blank'); try { w.location = await api.linkArquivo(arquivo.caminho_arquivo); } catch (err) { w?.close(); falha(err); } return;
   }
   // lacunas: do HTML do modelo ou do Word ({{?Pergunta}})
-  let lacunas = lacunasDoModelo(modelo.conteudo_html), zip = null;
+  let lacunas = lacunasDoModelo(modelo.conteudo_html), zip = null, textoTags = modelo.conteudo_html || '';
   if (ehWord) {
     await Promise.all([carregarScript('https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js'), carregarScript('https://cdn.jsdelivr.net/npm/docxtemplater@3.47.4/build/docxtemplater.js')]);
     const buf = await fetch(await api.linkArquivo(arquivo.caminho_arquivo)).then(r => r.arrayBuffer());
     zip = new PizZip(buf);
     const xml = Object.keys(zip.files).filter(n => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n)).map(n => zip.file(n).asText().replace(/<[^>]+>/g, '')).join(' ');
-    lacunas = lacunasDoModelo(xml);
+    lacunas = lacunasDoModelo(xml); textoTags = xml;
   }
+  const usa2 = /\{\{\s*[#^]?\s*responsavel2\b/.test(textoTags);   // modelo com segundo assinante da empresa
   // o que o modelo usa → só mostra os campos necessários, já preenchidos ou em lista
   const usaColab = /\{\{\s*colaborador\.|lista_documentos_admissionais/.test(modelo.conteudo_html || '') || ehWord;
   const L = lacunas.map(lacunaInfo), precisa = t => L.some(x => x.tipo === t);
   const [cols, emps, cands, forns, eqs] = await Promise.all([
-    usaColab ? api.listar('v_colaboradores_basico', 'select=id,nome,matricula,cargo&order=nome').catch(() => []) : [],
+    api.listar('v_colaboradores_basico', 'select=id,nome,matricula,cargo&order=nome').catch(() => []),   // também para escolher quem assina
     empresasL().catch(() => []),
     precisa('cand_nome') || precisa('cand_cpf') ? api.listar('candidatos', 'select=id,nome,cpf,cargo_pretendido&ativo=eq.true&order=nome').catch(() => []) : [],
     precisa('clinica') ? api.listar('fornecedores', 'select=id,razao_social,nome_fantasia,logradouro,numero,bairro,cidade,uf,cep,categoria,categorias&ativo=eq.true&order=razao_social').catch(() => []) : [],
@@ -167,8 +168,12 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
   const chaveSetor = { RH: /\bRH\b|recursos humanos/i, DP: /\bDP\b|departamento pessoal/i }[modelo.setor] || new RegExp(String(modelo.setor || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const nota = x => (x.setor === setorEmp ? 2 : 0) + (chaveSetor.test(x.cargo || '') ? 1 : 0);
   const respsDe = e => [...(e?.responsaveis || [])].sort((a, b) => nota(b) - nota(a));
-  const opResp = e => respsDe(e).map((x, k) => `<option value="${k}">${esc(x.nome)}${x.cargo ? ' · ' + esc(x.cargo) : ''}${x.setor ? ' (' + esc(x.setor) + ')' : ''}</option>`).join('') +
-    `<option value="eu">${esc(estado.usuario.nome)} (eu)</option>`;
+  const opResp = e => `<optgroup label="Responsáveis da empresa">${respsDe(e).map((x, k) => `<option value="${k}">${esc(x.nome)}${x.cargo ? ' · ' + esc(x.cargo) : ''}${x.setor ? ' (' + esc(x.setor) + ')' : ''}</option>`).join('')}
+    <option value="eu">${esc(estado.usuario.nome)} (eu)</option></optgroup>${cols.length ? `<optgroup label="Gestores e colaboradores">${cols.map(c => `<option value="c:${c.id}">${esc(c.nome)}${c.cargo ? ' · ' + esc(c.cargo) : ''}</option>`).join('')}</optgroup>` : ''}`;
+  // pessoa escolhida para assinar: responsável cadastrado na empresa, colaborador (nome e cargo da ficha) ou o próprio usuário
+  const pessoaResp = (v, e) => { if (!v) return null; if (v === 'eu') return { nome: estado.usuario.nome, cargo: '', cpf: '', email: '' };
+    if (String(v).startsWith('c:')) { const c = cols.find(x => x.id === v.slice(2)); return c ? { nome: c.nome, cargo: c.cargo || '', cpf: '', email: '' } : null; }
+    const x = respsDe(e)[+v]; return x ? { nome: x.nome, cargo: x.cargo || '', cpf: soDigitos(x.cpf || ''), email: x.email || '' } : null; };
   const campoLacuna = (x, k) => {
     const nm = 'l_' + k, rot = esc(x.rot);
     if (x.tipo === 'check') return `${L.findIndex(y => y.tipo === 'check') === k ? '<div class="largo"><b>Benefícios que constam no documento</b> <span class="muted">(desmarque o que não se aplica ao cargo)</span></div>' : ''}<label class="check"><input type="checkbox" name="${nm}" checked> ${rot}</label>`;
@@ -188,6 +193,7 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
       ${emps.length > 1 ? `<label class="campo largo">Empresa (CNPJ)<select name="empresa">${emps.map(e => `<option value="${e.id}">${esc(rotEmpresa(e))}</option>`).join('')}</select></label>`
         : emps.length ? `<input type="hidden" name="empresa" value="${e0.id}"><div class="campo largo"><span style="display:block">Empresa</span><b style="display:block;padding:8px 0">${esc(rotEmpresa(e0))}</b></div>` : ''}
       ${emps.length ? `<label class="campo largo">Quem assina pela empresa<select name="resp">${opResp(e0)}</select><small class="muted" id="g-resp"></small></label>` : ''}
+      ${emps.length && usa2 ? `<label class="campo largo">Segundo assinante pela empresa<select name="resp2"><option value="">— nenhum —</option>${opResp(e0)}</select></label>` : ''}
       ${cands.length ? `<label class="campo largo">Candidato<select name="cand" required><option value="">Escolha o candidato…</option>${cands.map(c => `<option value="${c.id}">${esc(c.nome)}${c.cargo_pretendido ? ' · ' + esc(c.cargo_pretendido) : ''}</option>`).join('')}<option value="__outro">Não está na lista (digitar)</option></select></label>` : ''}
       ${usaColab ? `<label class="campo largo">Colaborador<select name="colab"><option value="">Escolha o colaborador…</option>
         <option value="__cand">Candidato ainda não admitido (digitar o nome)</option>${cols.map(c => `<option value="${c.id}" ${c.id === colaboradorId ? 'selected' : ''}>${esc(c.nome)}${c.cargo ? ' · ' + esc(c.cargo) : ''}</option>`).join('')}</select></label>
@@ -206,17 +212,17 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
       if (f.cand) f.cand.addEventListener('change', () => $$('[data-cand-manual]', f).forEach(l => { l.hidden = f.cand.value !== '__outro'; }));
       if (!f.resp) return;
       const empAtual = () => emps.find(x => x.id === f.empresa.value) || e0;
-      const info = () => { const x = f.resp.value === 'eu' ? null : respsDe(empAtual())[+f.resp.value];
-        $('#g-resp', f).textContent = x ? [x.cargo, x.cpf && 'CPF ' + fmtCPF(x.cpf), x.email].filter(Boolean).join(' · ') : 'Assina como usuário do sistema'; };
-      if (f.empresa.tagName === 'SELECT') f.empresa.addEventListener('change', () => { f.resp.innerHTML = opResp(empAtual()); info(); });
+      const info = () => { const x = f.resp.value === 'eu' ? null : pessoaResp(f.resp.value, empAtual());
+        $('#g-resp', f).textContent = x ? [x.cargo || 'cargo não informado', x.cpf && 'CPF ' + fmtCPF(x.cpf), x.email].filter(Boolean).join(' · ') : 'Assina como usuário do sistema'; };
+      if (f.empresa.tagName === 'SELECT') f.empresa.addEventListener('change', () => { f.resp.innerHTML = opResp(empAtual()); if (f.resp2) f.resp2.innerHTML = '<option value="">— nenhum —</option>' + opResp(empAtual()); info(); });
       f.resp.addEventListener('change', info); info(); } });
   if (!r) return;
   try {
     const empSel = emps.find(e => e.id === r.empresa) || null;
-    const rpSel = empSel && r.resp !== 'eu' ? respsDe(empSel)[+r.resp] : null;
-    const respObj = empSel ? (rpSel ? { nome: rpSel.nome, cargo: rpSel.cargo || '', cpf: soDigitos(rpSel.cpf || ''), email: rpSel.email || '' } : { nome: estado.usuario.nome, cargo: '', cpf: '', email: '' }) : null;
+    const respObj = empSel ? (pessoaResp(r.resp, empSel) || { nome: estado.usuario.nome, cargo: '', cpf: '', email: '' }) : null;
     const ehCand = r.colab === '__cand';
     const ctx = Object.assign(await contextoDocumento(ehCand ? null : r.colab || null, empSel, respObj), extra);
+    if (usa2) { const r2 = empSel ? pessoaResp(r.resp2, empSel) : null; ctx.responsavel2 = r2 ? { ...r2, cpf: r2.cpf ? fmtCPF(r2.cpf) : '' } : null; }
     if (ehCand) ctx.colaborador = { ...(ctx.colaborador || {}), nome: r.cand_nome_m.trim(), cpf: r.cand_cpf_m ? fmtCPF(soDigitos(r.cand_cpf_m)) : '', cargo: r.cand_cargo_m || '' };
     const cand = cands.find(c => c.id === r.cand);
     const resp_ = (x, k) => { if (x.tipo === 'check') return !!r['l_' + k]; let v = r['l_' + k] || '';
