@@ -51,7 +51,7 @@ rota('/rh/vagas', async tela => {
         <td data-r="Nº" class="nowrap"><b>${esc(v.numero || '')}</b></td><td data-r="Cargo">${esc(CG[v.cargo_id]?.nome || '—')}${v.cliente ? `<div class="muted">${esc(v.cliente)}</div>` : ''}</td>
         <td data-r="Setor">${esc(SS[v.setor_id]?.nome || '—')}</td><td data-r="Vagas">${v.quantidade}</td><td data-r="Requisitante">${esc(v.solic?.nome || '—')}</td>
         <td data-r="Aberta em" class="nowrap">${dataBR((v.criado_em || '').slice(0, 10))}</td><td data-r="Candidatos">${(v.cands || []).length}</td>
-        <td data-r="Situação"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${esc(ST_VAGA[v.status]?.[0] || v.status)}</span>${minhaVez(v) ? ' <span class="tag vermelho">sua vez</span>' : ''}</td></tr>`).join('')}
+        <td data-r="Situação"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${esc(ST_VAGA[v.status]?.[0] || v.status)}</span>${minhaVez(v) ? ' <span class="tag vermelho">sua vez</span>' : ''}${['aguardando_diretoria', 'aberta', 'em_selecao'].includes(v.status) && !(v.beneficios_itens || []).length && !v.sem_beneficios ? ' <span class="tag amarelo">sem benefícios</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="vazio">Nenhuma vaga ainda.${podeRequisitar() ? ' Clique em “+ Requisitar vaga”.' : ''}</div>`}</div>
     ${avisoLei('recrutamento')}`;
   filtroLocal(tela, { itens: 'tbody tr[data-v]', antes: '#vg-lista', campos: [{ k: 'sit', rotulo: 'Situação' }, { k: 'setor', rotulo: 'Setor' }], periodo: true, rotuloPeriodo: 'Aberta em' });
@@ -129,12 +129,16 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
   const caixaAcao = (() => {
     if (v.status === 'aguardando_rh' && tem('administrador', 'rh')) return `<form class="cartao form" id="f-rh"><h2 class="largo" style="margin:0">Validação do RH</h2>
       <p class="muted largo" style="margin:0">Confira salário x faixa do cargo${cargo?.salario_base ? ` (base ${brl(cargo.salario_base)})` : ''}, contrato, requisitos e orçamento. Os ajustes ficam registrados.</p>
+      <div class="largo vg-ben-obrig" style="border:2px solid var(--ouro,#DDA936);border-radius:12px;padding:12px 14px;background:rgba(221,169,54,.07)">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:1.05rem">Benefícios da vaga · obrigatório</b><span class="tag amarelo" id="ben-cont">nenhum lançado</span></div>
+        <p class="muted" style="margin:4px 0 0">A validação só segue com os benefícios lançados. Eles vão para a diretoria, para a carta proposta e para o DP na admissão.</p>
+        <div class="form" style="padding:0">${vgFormBenHtml(v)}</div>
+        <label class="check"><input type="checkbox" name="sem_beneficios"> Esta vaga não tem benefícios (justifique no parecer do RH)</label></div>
       <label class="campo">Salário (R$)<input name="salario_ofertado" inputmode="decimal" value="${v.salario_ofertado != null ? Number(v.salario_ofertado).toFixed(2).replace('.', ',') : ''}"></label>
       <label class="campo">Tipo de contrato<select name="tipo_contrato">${Object.entries(TIPOS_CONTRATO).map(([k, t]) => `<option value="${k}" ${k === v.tipo_contrato ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="campo">Quantidade<input type="number" min="1" name="quantidade" value="${v.quantidade}"></label><label class="campo">Prazo para preencher<input type="date" name="prazo" value="${v.prazo || ''}"></label>
       <label class="campo">Escala / horário<input name="escala" value="${esc(v.escala || '')}"></label>
       <label class="campo largo">Requisitos<textarea name="requisitos" rows="2">${esc(v.requisitos || '')}</textarea></label>
-      ${vgFormBenHtml(v)}
       <label class="campo largo">Parecer do RH<textarea name="parecer" rows="2" placeholder="Obrigatório para devolver ou reprovar"></textarea></label>
       <div class="largo acoes"><button class="btn ok" value="aprovado">Validar e enviar à diretoria</button><button class="btn" value="devolvido">Devolver ao gestor</button><button class="btn perigo" value="reprovado">Reprovar</button></div></form>`;
     benHtmlOut = editaRH() && ['aguardando_diretoria', 'aberta', 'em_selecao'].includes(v.status) ? `<form class="cartao form" id="f-ben" hidden><h2 class="largo" style="margin:0">Benefícios e custo estimado (RH)</h2>
@@ -184,9 +188,14 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
     if (dec !== 'aprovado' && !d.parecer) return aviso('Escreva o motivo no parecer.', true);
     if (dec === 'aprovado' && !await vgConferirSalario(num(d.salario_ofertado), cargo)) return;
     if (dec === 'aprovado' && form.id === 'f-rh' && vgCalc?.itens().some(b => b.tipo === 'Outro' && !b.obs)) return aviso('Escreva o nome do benefício "Outro".', true);
+    if (dec === 'aprovado' && form.id === 'f-rh' && !vgCalc?.itens().length && !d.sem_beneficios) { $('.vg-ben-obrig', form)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return aviso('Lance os benefícios da vaga antes de validar (ou marque "Esta vaga não tem benefícios").', true); }
+    if (dec === 'aprovado' && form.id === 'f-rh' && d.sem_beneficios && !d.parecer) return aviso('Vaga sem benefícios: justifique no parecer do RH.', true);
     if (dec === 'reprovado' && !await confirmar('Reprovar esta requisição de vaga?', { botao: 'Reprovar' })) return;
     await ocupado(e.submitter, async () => { try { await api.rpc(rpc, { p_vaga: v.id, p_decisao: dec, p_parecer: d.parecer || null, ...(extra ? extra(d) : {}) });
       aviso(dec === 'aprovado' ? (rpc === 'rh_decidir_vaga' ? 'Validada e enviada à diretoria.' : 'Vaga aprovada: a seleção está aberta.') : 'Decisão registrada.'); navegar(); } catch (err) { falha(err); } }); });
+  if (['aguardando_diretoria', 'aberta', 'em_selecao'].includes(v.status) && !(v.beneficios_itens || []).length && !v.sem_beneficios) $('.topo', tela)?.insertAdjacentHTML('afterend', `<div class="cartao alerta-obs" style="border-left:6px solid var(--ouro,#DDA936)"><b>⚠ Benefícios não informados.</b> ${v.status === 'aguardando_diretoria' ? 'A diretoria só consegue aprovar' : 'O RH só consegue contratar candidato'} depois que os benefícios da vaga forem lançados (eles vão para a carta proposta).
+      ${$('#f-ben') ? '<div style="margin-top:8px"><button class="btn prim" id="ben-inserir">Inserir benefícios</button></div>' : '<div class="muted" style="margin-top:4px">Aguardando o RH inserir.</div>'}</div>`);
+  $('#ben-inserir')?.addEventListener('click', () => { const f = $('#f-ben'); f.hidden = false; f.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $('#ver-editar-ben')?.addEventListener('click', () => { const f = $('#f-ben'); f.hidden = !f.hidden; if (!f.hidden) f.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $('#f-ben-cancelar')?.addEventListener('click', () => navegar());
   const fBen = $('#f-ben');
@@ -197,10 +206,12 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
           premiacao: d.prem_tem ? { tem: true, criterio: d.prem_criterio, valor_ref: num(d.prem_valor), periodicidade: d.prem_per } : { tem: false }, custo_estimado: calc.custo(), juridico_descontos: !!d.juridico_descontos } });
         aviso('Benefícios salvos.'); navegar(); } catch (err) { falha(err); } }); }; }
   const fRh = $('#f-rh'); let vgCalc = null;
-  if (fRh) vgCalc = await vgEditorBeneficios(fRh, v, cargo);
+  if (fRh) { vgCalc = await vgEditorBeneficios(fRh, v, cargo);
+    const cont = () => { const n = vgCalc.itens().length, t = $('#ben-cont', fRh); if (t) { t.textContent = n ? `${n} lançado(s)` : 'nenhum lançado'; t.className = 'tag ' + (n ? 'verde' : 'amarelo'); } };
+    ['input', 'change', 'click'].forEach(ev => fRh.addEventListener(ev, () => setTimeout(cont, 0))); cont(); }
   decidir(fRh, 'rh_decidir_vaga', d => ({ p: { salario_ofertado: num(d.salario_ofertado), tipo_contrato: d.tipo_contrato, quantidade: d.quantidade, prazo: d.prazo, escala: d.escala, requisitos: d.requisitos, beneficios: d.beneficios,
     beneficios_itens: vgCalc.itens(), premiacao: d.prem_tem ? { tem: true, criterio: d.prem_criterio, valor_ref: num(d.prem_valor), periodicidade: d.prem_per } : { tem: false },
-    custo_estimado: vgCalc.custo(), juridico_descontos: !!d.juridico_descontos } }));
+    custo_estimado: vgCalc.custo(), juridico_descontos: !!d.juridico_descontos, sem_beneficios: !!d.sem_beneficios } }));
   decidir($('#f-dir'), 'diretoria_decidir_vaga');
   $('#anx-vaga')?.addEventListener('change', async e => { const fs = [...e.target.files]; if (!fs.length) return;
     try { await adEnviar(fs, `vaga/${v.id}`, 'anexar_vaga', { p_vaga: v.id, p_desc: 'Assinado (gov.br)' }); aviso('Documento anexado.'); navegar(); } catch (err) { falha(err); } });
