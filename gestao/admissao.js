@@ -558,7 +558,7 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const docsFalta = k => (D.docs_exigidos || []).filter(d => (d.etapa || 'docs') === k && !d.ok);
   const adAcoes = (e, { meu, bl, devolvida, lk, plk }) => {
     const pend = e.status === 'pendente', P = [], M = [];
-    if (pend && bl.length) return '';   // etapa ainda não liberada: nada pode ser feito nela
+    if (bl.length && e.status !== 'feito') return '';   // etapa ainda não liberada (inclusive as marcadas como não se aplica): nada pode ser feito nela
     if (pend && meu && !bl.length) {
       const fd = docsFalta(e.codigo);
       if (devolvida) P.push(`<button class="btn peq ok" data-concl="${e.id}">Corrigido: concluir</button>`);
