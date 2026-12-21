@@ -7,7 +7,7 @@
 Object.assign(ST_VAGA, { aguardando_rh: ['Aguardando RH', 'amarelo'], devolvida: ['Devolvida ao gestor', 'laranja'],
   aguardando_diretoria: ['Aguardando diretoria', 'amarelo'], reprovada: ['Reprovada', 'vermelho'], aberta: ['Aprovada · seleção aberta', 'azul'] });
 const VG_APROV = ['aguardando_rh', 'devolvida', 'aguardando_diretoria', 'reprovada'];
-const VG_EVENTO = { requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
+const VG_EVENTO = { setor_alterado: 'Setor / centro de custo alterado pelo RH', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
   devolvida: 'Devolvida ao gestor para ajuste', devolvida_diretoria: 'Devolvida pela diretoria ao RH', aprovada: 'Aprovada pela diretoria · seleção aberta',
   reprovada: 'Reprovada', validacao_desfeita: 'Validação do RH desfeita (voltou ao RH)', beneficios_ajustados: 'Benefícios e custo ajustados pelo RH', aberta_selecao: 'Vaga aberta', em_selecao: 'Seleção em andamento', preenchida: 'Vaga preenchida', cancelada: 'Vaga cancelada', suspensa: 'Vaga suspensa' };
 const AD_SETORES = ['RH', 'DP', 'SSMA', 'Almoxarifado', 'Operação', 'Manutenção', 'Qualidade', 'Cliente'];
@@ -161,7 +161,7 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
   const L = (k, t) => t ? `<div><div class="muted">${k}</div><b>${esc(t)}</b></div>` : '';
   tela.innerHTML = `<div class="topo"><div><h1>${esc(v.numero || 'Vaga')} · ${esc(cargo?.nome || 'Cargo')}</h1>
       <p class="sub"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${esc(ST_VAGA[v.status]?.[0] || v.status)}</span> · ${v.quantidade} vaga(s)${setor ? ' · ' + esc(setor.nome) : ''} · requisitada por ${esc(U[v.solicitante_id]?.nome || '—')}</p></div>
-      <div class="acoes"><button class="btn" id="pdf-req">⬇ Requisição (PDF)</button>${aprov && editaRH() ? `<a class="btn prim" href="#/rh/recrutamento/vaga/${v.id}">Seleção de candidatos</a>` : ''}<a class="btn" href="#/rh/vagas">Voltar</a></div></div>
+      <div class="acoes">${editaRH() && !['reprovada', 'cancelada'].includes(v.status) ? '<button class="btn" id="vg-setor">Alterar setor / centro de custo</button>' : ''}<button class="btn" id="pdf-req">⬇ Requisição (PDF)</button>${aprov && editaRH() ? `<a class="btn prim" href="#/rh/recrutamento/vaga/${v.id}">Seleção de candidatos</a>` : ''}<a class="btn" href="#/rh/vagas">Voltar</a></div></div>
     ${adStepper(passos)}
     ${v.status === 'reprovada' ? `<div class="cartao alerta-obs"><b>Reprovada</b> por ${esc(U[v.reprovada_por]?.nome || '—')} em ${dataBR((v.reprovada_em || '').slice(0, 10))}: ${esc(v.motivo_reprovacao || '')}</div>` : ''}
     ${resumoHtml}${benHtmlOut}
@@ -215,6 +215,16 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
   decidir($('#f-dir'), 'diretoria_decidir_vaga');
   $('#anx-vaga')?.addEventListener('change', async e => { const fs = [...e.target.files]; if (!fs.length) return;
     try { await adEnviar(fs, `vaga/${v.id}`, 'anexar_vaga', { p_vaga: v.id, p_desc: 'Assinado (gov.br)' }); aviso('Documento anexado.'); navegar(); } catch (err) { falha(err); } });
+  $('#vg-setor')?.addEventListener('click', async () => {
+    const r = await modal(`<form><h2>Alterar setor / centro de custo · ${esc(v.numero || '')}</h2><div class="form">
+      <p class="muted largo" style="margin:0">A vaga continua com o mesmo número, aprovações, benefícios, candidatos e histórico. A mudança fica registrada no histórico com o motivo.</p>
+      <label class="campo">Setor *<select name="setor" required>${ss.map(s => `<option value="${s.id}" ${s.id === v.setor_id ? 'selected' : ''}>${esc(s.nome)}</option>`).join('')}</select></label>
+      <label class="campo">Centro de custo<select name="cc"><option value="">—</option>${ccs.map(c => `<option value="${c.id}" ${c.id === v.centro_custo_id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
+      <label class="campo largo">Motivo da mudança *<textarea name="motivo" rows="2" required></textarea></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`,
+      { validar: d => d.setor === (v.setor_id || '') && d.cc === (v.centro_custo_id || '') ? 'Nada mudou.' : !d.motivo ? 'Informe o motivo.' : null });
+    if (!r) return;
+    try { await api.rpc('rh_alterar_setor_vaga', { p_vaga: v.id, p_setor: r.setor, p_centro_custo: r.cc || null, p_motivo: r.motivo }); aviso('Setor da vaga alterado e registrado no histórico.'); navegar(); } catch (err) { falha(err); } });
   $('#pdf-req').onclick = e => ocupado(e.currentTarget, async () => { try { await pdfRequisicaoVaga(v, { cargo, setor, U, ccs, evs }); } catch (err) { falha(err); } });
 });
 
