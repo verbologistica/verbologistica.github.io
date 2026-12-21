@@ -7,7 +7,7 @@
 Object.assign(ST_VAGA, { aguardando_rh: ['Aguardando RH', 'amarelo'], devolvida: ['Devolvida ao gestor', 'laranja'],
   aguardando_diretoria: ['Aguardando diretoria', 'amarelo'], reprovada: ['Reprovada', 'vermelho'], aberta: ['Aprovada · seleção aberta', 'azul'] });
 const VG_APROV = ['aguardando_rh', 'devolvida', 'aguardando_diretoria', 'reprovada'];
-const VG_EVENTO = { setor_alterado: 'Setor / centro de custo alterado pelo RH', salario_alterado: 'Salário da vaga alterado', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
+const VG_EVENTO = { preenchida_regularizacao: 'Preenchida por regularização (admissão feita fora do sistema)', devolvida_ajuste: 'Devolvida ao RH para ajuste', setor_alterado: 'Setor / centro de custo alterado pelo RH', salario_alterado: 'Salário da vaga alterado', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
   devolvida: 'Devolvida ao gestor para ajuste', devolvida_diretoria: 'Devolvida pela diretoria ao RH', aprovada: 'Aprovada pela diretoria · seleção aberta',
   reprovada: 'Reprovada', validacao_desfeita: 'Validação do RH desfeita (voltou ao RH)', beneficios_ajustados: 'Benefícios e custo ajustados pelo RH', aberta_selecao: 'Vaga aberta', em_selecao: 'Seleção em andamento', preenchida: 'Vaga preenchida', cancelada: 'Vaga cancelada', suspensa: 'Vaga suspensa' };
 const AD_SETORES = ['RH', 'DP', 'SSMA', 'Almoxarifado', 'Operação', 'Manutenção', 'Qualidade', 'Cliente'];
@@ -396,12 +396,27 @@ rota('/rh/entrevistas', async tela => {
 const adProgresso = ets => { const t = ets.length, f = ets.filter(e => e.status !== 'pendente').length; return { t, f, pct: t ? Math.round(f / t * 100) : 0 }; };
 const adAtrasada = e => e.status === 'pendente' && e.prazo && e.prazo < hojeISO();
 
+// regularização: colaborador admitido fora do fluxo do sistema é vinculado à vaga aberta, que é encerrada (só em Admissões; Vagas e seleção segue o fluxo normal)
+async function adRegularizar() {
+  const [vs, cgs, cs] = await Promise.all([api.listar('vagas', 'select=id,numero,cargo_id,quantidade,status&status=in.(aberta,em_selecao)&order=numero'), cargosL(),
+    api.listar('colaboradores', 'select=id,nome,data_admissao,cargo_id&status=eq.ativo&order=nome')]).catch(err => { falha(err); return [[], [], []]; });
+  const CG = porId(cgs);
+  if (!vs.length) return aviso('Não há vaga aberta ou em seleção para regularizar.', true);
+  const r = await modal(`<form><h2>Regularizar admissão feita fora do sistema</h2><div class="form">
+      <p class="muted largo" style="margin:0">Use só para quem já foi contratado sem passar pelo fluxo do sistema. O colaborador fica vinculado à vaga como admissão concluída (marcada como regularização) e a vaga é encerrada quando todas as posições forem preenchidas. Contratações novas seguem pelo fluxo normal de Vagas e seleção.</p>
+      <label class="campo largo">Vaga *<select name="vaga" required><option value=""></option>${vs.map(v => `<option value="${v.id}">${esc(v.numero || '')} · ${esc(CG[v.cargo_id]?.nome || '')}${v.quantidade > 1 ? ` (${v.quantidade} vagas)` : ''}</option>`).join('')}</select></label>
+      <label class="campo largo">Colaborador já admitido *<select name="col" required><option value=""></option>${cs.map(c => `<option value="${c.id}">${esc(c.nome)}${CG[c.cargo_id] ? ' · ' + esc(CG[c.cargo_id].nome) : ''}${c.data_admissao ? ' · admitido em ' + dataBR(c.data_admissao) : ''}</option>`).join('')}</select></label>
+      <label class="campo largo">Motivo *<textarea name="obs" rows="2" required placeholder="Ex.: contratado antes do uso do fluxo de admissão no sistema"></textarea></label></div>
+    <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Regularizar</button></div></form>`, { validar: d => !d.vaga || !d.col ? 'Escolha a vaga e o colaborador.' : !d.obs ? 'Informe o motivo.' : null });
+  if (!r) return;
+  try { await api.rpc('rh_regularizar_admissao', { p_vaga: r.vaga, p_colaborador: r.col, p_obs: r.obs }); aviso('Admissão regularizada e vinculada à vaga.'); location.hash = `#/rh/vagas/ver/${r.vaga}`; } catch (err) { falha(err); }
+}
 rota('/rh/admissoes', async tela => {
   const aba = estado.params.get('aba') || 'processos', st = estado.params.get('status') || 'em_andamento';
   const ls = await api.rpc('admissoes_painel', { p_status: st }).catch(err => { falha(err); return []; });
   const meus = (await api.rpc('meus_setores_admissao').catch(() => [])) || [];
   const topo = `<div class="topo"><div><h1>Admissões</h1><p class="sub">Etapas por setor, em paralelo, com linha do tempo e agenda de treinamentos de integração</p></div>
-      <div class="acoes">${tem('administrador', 'rh', 'ssma') ? '<button class="btn" id="ad-regras">Regras por cliente</button>' : ''}${editaRH() ? '<a class="btn" href="#/rh/vagas">Vagas e seleção</a>' : ''}</div></div>
+      <div class="acoes">${tem('administrador', 'rh') ? '<button class="btn" onclick="adRegularizar()" title="Para quem foi contratado sem passar pelo fluxo do sistema: vincula o colaborador à vaga e fecha a vaga">Regularizar admissão feita fora do sistema</button>' : ''}${tem('administrador', 'rh', 'ssma') ? '<button class="btn" id="ad-regras">Regras por cliente</button>' : ''}${editaRH() ? '<a class="btn" href="#/rh/vagas">Vagas e seleção</a>' : ''}</div></div>
     <div class="abas"><a href="#/rh/admissoes?aba=processos&status=${st}" class="${aba === 'processos' ? 'ativa' : ''}">Processos</a><a href="#/rh/admissoes?aba=agenda&status=${st}" class="${aba === 'agenda' ? 'ativa' : ''}">Agenda de treinamentos</a><a href="#/rh/admissoes?aba=indicadores" class="${aba === 'indicadores' ? 'ativa' : ''}">Indicadores</a></div>
     <form class="filtros" id="f-st"><select name="status">${[['em_andamento', 'Em andamento'], ['concluida', 'Concluídas'], ['cancelada', 'Canceladas'], ['todas', 'Todas']].map(([k, t]) => `<option value="${k}" ${k === st ? 'selected' : ''}>${t}</option>`).join('')}</select></form>`;
   if (aba === 'indicadores') {
