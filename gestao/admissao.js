@@ -538,8 +538,10 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const a = D.adm, c = D.col, ets = D.etapas, trs = D.treinos, meus = D.meus_setores || [], rh = D.rh;
   const andamento = a.status === 'em_andamento';
   const est = k => ets.find(e => e.codigo === k);
-  let faseAtual = false;   // as fases seguem em ordem: só a primeira ainda não concluída fica em andamento
-  const fasePasso = f => { const es = ets.filter(e => e.fase === f && e.status !== 'nao_se_aplica'), fe = es.filter(e => e.status === 'feito').length, ok = fe === es.length; const st = ok ? 'ok' : faseAtual ? '' : (faseAtual = true, 'atual'); return [f, `${fe}/${es.length}`, st]; };
+  // fase liberada: tem etapa pendente sem depender de outra pendente (ou já tem etapa feita); as demais ficam bloqueadas
+  const travada = e => (e.depende || []).some(k => ets.find(x => x.codigo === k)?.status === 'pendente');
+  const faseLiberada = f => ets.some(e => e.fase === f && ((e.status === 'pendente' && !travada(e)) || e.status === 'feito'));
+  const fasePasso = f => { const es = ets.filter(e => e.fase === f && e.status !== 'nao_se_aplica'), fe = es.filter(e => e.status === 'feito').length, ok = fe === es.length; return [f, `${fe}/${es.length}`, ok ? 'ok' : faseLiberada(f) ? 'atual' : '']; };
   const vg = D.vaga;
   const passos = [...(vg ? [['Requisição e aprovação', vg.dir_em ? 'aprovada ' + dataBR(vg.dir_em.slice(0, 10)) : '', vg.dir_em ? 'ok' : 'atual'], ['Seleção', 'candidato aprovado', 'ok']] : []),
     ...AD_FASES.map(fasePasso), ['Admitido', a.status === 'concluida' ? dataBR((a.concluida_em || '').slice(0, 10)) : '', a.status === 'concluida' ? 'ok' : a.status === 'cancelada' ? 'x' : '']];
@@ -556,6 +558,7 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const docsFalta = k => (D.docs_exigidos || []).filter(d => (d.etapa || 'docs') === k && !d.ok);
   const adAcoes = (e, { meu, bl, devolvida, lk, plk }) => {
     const pend = e.status === 'pendente', P = [], M = [];
+    if (pend && bl.length) return '';   // etapa ainda não liberada: nada pode ser feito nela
     if (pend && meu && !bl.length) {
       const fd = docsFalta(e.codigo);
       if (devolvida) P.push(`<button class="btn peq ok" data-concl="${e.id}">Corrigido: concluir</button>`);
@@ -627,7 +630,10 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
     ${andamento && !registro && trs.some(t => t.status === 'agendado') ? '<div class="cartao alerta-obs">⚖️ <b>Treinamento é tempo de trabalho.</b> Os treinamentos só podem ser confirmados depois do contrato assinado, do eSocial (S-2200) enviado e do ASO apto. Confira se as datas da agenda são posteriores ao registro.</div>' : ''}
     ${a.status === 'concluida' && a.motorista ? '<div class="cartao alerta-obs">🚛 Motorista admitido: a liberação definitiva (padrinho e viagens padrão) segue em <a href="#/ssma/integracoes">SSMA › Liberação de motoristas</a>.</div>' : ''}
     ${quadro}
-    ${AD_FASES.filter(f => f !== 'Integração e treinamentos').map(f => `<div class="cartao"><h2>${esc(f)}</h2><ol class="ad-ets">${ets.filter(e => e.fase === f).map(itemEtapa).join('')}</ol></div>`).join('')}
+    ${AD_FASES.filter(f => f !== 'Integração e treinamentos').map(f => { const lista = `<ol class="ad-ets">${ets.filter(e => e.fase === f).map(itemEtapa).join('')}</ol>`;
+      if (!andamento || faseLiberada(f)) return `<div class="cartao"><h2>${esc(f)}</h2>${lista}</div>`;
+      const antes = [...new Set(ets.filter(e => e.fase === f).flatMap(bloqueio).filter(x => x.fase !== f).map(x => x.etapa))];
+      return `<details class="cartao ad-bloq"><summary><h2 style="display:inline">${esc(f)}</h2> <span class="tag">🔒 bloqueada</span> <span class="muted">libera depois de: ${esc(antes.join('; ') || 'etapa anterior')} · clique para ver as etapas</span></summary>${lista}</details>`; }).join('')}
     <div class="cartao"><div class="topo" style="margin:0 0 8px"><div><h2 style="margin:0">Integração e treinamentos</h2><div class="muted">O RH monta a agenda; cada setor confirma a sua parte com a lista de presença ou o certificado. O treinamento no cliente é confirmado pelo SSMA.</div></div>
         ${rh && andamento ? '<div class="acoes"><button class="btn" id="tr-cargo">Trazer da matriz de treinamentos</button><button class="btn prim" id="tr-novo">+ Agendar treinamento</button></div>' : ''}</div>
       <ol class="ad-ets">${ets.filter(e => e.fase === 'Integração e treinamentos').map(itemEtapa).join('')}</ol>
