@@ -7,7 +7,7 @@
 Object.assign(ST_VAGA, { aguardando_rh: ['Aguardando RH', 'amarelo'], devolvida: ['Devolvida ao gestor', 'laranja'],
   aguardando_diretoria: ['Aguardando diretoria', 'amarelo'], reprovada: ['Reprovada', 'vermelho'], aberta: ['Aprovada · seleção aberta', 'azul'] });
 const VG_APROV = ['aguardando_rh', 'devolvida', 'aguardando_diretoria', 'reprovada'];
-const VG_EVENTO = { setor_alterado: 'Setor / centro de custo alterado pelo RH', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
+const VG_EVENTO = { setor_alterado: 'Setor / centro de custo alterado pelo RH', salario_alterado: 'Salário da vaga alterado', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
   devolvida: 'Devolvida ao gestor para ajuste', devolvida_diretoria: 'Devolvida pela diretoria ao RH', aprovada: 'Aprovada pela diretoria · seleção aberta',
   reprovada: 'Reprovada', validacao_desfeita: 'Validação do RH desfeita (voltou ao RH)', beneficios_ajustados: 'Benefícios e custo ajustados pelo RH', aberta_selecao: 'Vaga aberta', em_selecao: 'Seleção em andamento', preenchida: 'Vaga preenchida', cancelada: 'Vaga cancelada', suspensa: 'Vaga suspensa' };
 const AD_SETORES = ['RH', 'DP', 'SSMA', 'Almoxarifado', 'Operação', 'Manutenção', 'Qualidade', 'Cliente'];
