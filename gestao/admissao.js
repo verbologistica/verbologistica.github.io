@@ -538,7 +538,8 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const a = D.adm, c = D.col, ets = D.etapas, trs = D.treinos, meus = D.meus_setores || [], rh = D.rh;
   const andamento = a.status === 'em_andamento';
   const est = k => ets.find(e => e.codigo === k);
-  const fasePasso = f => { const es = ets.filter(e => e.fase === f), p = adProgresso(es); return [f, `${p.f}/${p.t}`, p.f === p.t ? 'ok' : es.some(e => e.status !== 'pendente') || f === AD_FASES[0] ? 'atual' : '']; };
+  let faseAtual = false;   // as fases seguem em ordem: só a primeira ainda não concluída fica em andamento
+  const fasePasso = f => { const es = ets.filter(e => e.fase === f && e.status !== 'nao_se_aplica'), fe = es.filter(e => e.status === 'feito').length, ok = fe === es.length; const st = ok ? 'ok' : faseAtual ? '' : (faseAtual = true, 'atual'); return [f, `${fe}/${es.length}`, st]; };
   const vg = D.vaga;
   const passos = [...(vg ? [['Requisição e aprovação', vg.dir_em ? 'aprovada ' + dataBR(vg.dir_em.slice(0, 10)) : '', vg.dir_em ? 'ok' : 'atual'], ['Seleção', 'candidato aprovado', 'ok']] : []),
     ...AD_FASES.map(fasePasso), ['Admitido', a.status === 'concluida' ? dataBR((a.concluida_em || '').slice(0, 10)) : '', a.status === 'concluida' ? 'ok' : a.status === 'cancelada' ? 'x' : '']];

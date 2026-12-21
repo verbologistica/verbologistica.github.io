@@ -778,7 +778,7 @@ rota('/rh/recrutamento/vaga/:id', async (tela, id) => {
 async function formCandidato(c = null, cargoPret = '') {
   const r = await modal(`<form><h2>${c ? 'Editar candidato' : 'Novo candidato'}</h2><div class="form">
     <label class="campo largo">Nome *<input name="nome" required value="${esc(c?.nome || '')}"></label>
-    <label class="campo">CPF<input name="cpf" value="${esc(fmtCPF(c?.cpf || ''))}"></label><label class="campo">Telefone<input name="telefone" value="${esc(fmtTel(c?.telefone || ''))}"></label>
+    <label class="campo">CPF *<input name="cpf" required inputmode="numeric" placeholder="000.000.000-00" value="${esc(fmtCPF(c?.cpf || ''))}"></label><label class="campo">Telefone<input name="telefone" value="${esc(fmtTel(c?.telefone || ''))}"></label>
     <label class="campo">E-mail<input type="email" name="email" value="${esc(c?.email || '')}"></label><label class="campo">Cidade<input name="cidade" value="${esc(c?.cidade || '')}"></label>
     <label class="campo">UF<select name="uf" data-valor="${esc(c?.uf || '')}"><option value=""></option>${UFS.map(u => `<option ${u === c?.uf ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
     <label class="campo">Cargo pretendido<input name="cargo_pretendido" value="${esc(c?.cargo_pretendido || cargoPret || '')}"></label>
@@ -790,7 +790,7 @@ async function formCandidato(c = null, cargoPret = '') {
     <label class="campo largo">Currículo e documentos<input type="file" name="arquivos" multiple accept="image/*,application/pdf,.doc,.docx"></label>
     <label class="check largo"><input type="checkbox" name="consentimento_lgpd" ${c?.consentimento_lgpd ? 'checked' : ''} required> O candidato autorizou guardar os dados no banco de talentos (LGPD) — modelo RH-REC-001</label></div>
     <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`,
-    { validar: d => d.cpf && !cpfValido(d.cpf) ? 'CPF inválido.' : null });
+    { validar: d => !soDigitos(d.cpf || '') ? 'Informe o CPF do candidato.' : !cpfValido(d.cpf) ? 'CPF inválido: confira os números.' : null });
   if (!r) return null;
   const dados = { nome: r.nome, cpf: soDigitos(r.cpf) || null, telefone: soDigitos(r.telefone) || null, email: r.email || null, cidade: r.cidade || null, uf: r.uf || null, cargo_pretendido: r.cargo_pretendido || null,
     cnh_categoria: r.cnh_categoria || null, cnh_ear: r.cnh_ear, mopp: r.mopp, curso_indivisiveis: r.curso_indivisiveis, origem: r.origem || null, pretensao_salarial: num(r.pretensao_salarial), experiencia: r.experiencia || null,
