@@ -488,38 +488,163 @@ const mfForn = x => x ? (x.nome_fantasia || x.razao_social || '') : '';
       const topo = $('.topo', tela); if (topo) topo.insertAdjacentHTML('afterend', html); };
     nova.__mf = true; rota('/fechamentos', nova); } }
 
-// novo fechamento: fornecedor, período e OS (marca sozinho as OS liberadas no período)
+// novo fechamento: fornecedor e OS escolhidas pela Manutenção (o fornecedor pode ter data de corte diferente da nossa)
 rota('/manut/fechamento/novo', async tela => {
   if (!tem('administrador', 'manutencao')) { tela.innerHTML = '<div class="cartao vazio">Somente a Manutenção faz o fechamento das OS de terceiro.</div>'; return; }
   const pend = (await api.rpc('manut_fech_pendentes').catch(err => { falha(err); return []; })) || [];
   const forns = [...new Map(pend.map(o => [o.fornecedor_id, o.fornecedor])).entries()];
   if (!forns.length) { tela.innerHTML = '<div class="topo"><div><h1>Fechamento de OS de terceiro</h1></div></div><div class="cartao vazio">Nenhuma OS de terceiro encerrada esperando fechamento.</div>'; return; }
   let forn = estado.params.get('forn'); if (!forns.some(f => f[0] === forn)) forn = forns[0][0];
+  const BASES = { liberado_em: 'Liberação da OS', aberta_em: 'Abertura da OS', atendimento_em: 'Início do atendimento' };
   const doF = () => pend.filter(o => o.fornecedor_id === forn);
-  const ini0 = () => (doF()[0]?.liberado_em || hojeISO()).slice(0, 7) + '-01', fim0 = () => { const d = new Date(ini0() + 'T12:00:00'); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); };
-  tela.innerHTML = `<div class="topo"><div><h1>Fechamento de OS de terceiro</h1><p class="sub">Confira com a medição que o fornecedor enviou: marque as OS que ele cobrou. As desmarcadas ficam para o próximo fechamento.</p></div></div>
+  const dia = (o, b) => (o[b] || o.liberado_em || '').slice(0, 10);
+  const ini0 = b => (doF().map(o => dia(o, b)).filter(Boolean).sort()[0] || hojeISO()).slice(0, 7) + '-01', fim0 = b => { const d = new Date(ini0(b) + 'T12:00:00'); d.setMonth(d.getMonth() + 1); d.setDate(0); return d.toISOString().slice(0, 10); };
+  tela.innerHTML = `<div class="topo"><div><h1>Fechamento de OS de terceiro</h1><p class="sub">Marque as OS que o fornecedor cobrou nesta medição. Use o filtro de datas para achar as OS pelo corte do fornecedor; as desmarcadas ficam para o próximo fechamento.</p></div></div>
     <form id="mf-f"><div class="cartao"><div class="form">
-      <label class="campo largo">Fornecedor *<select name="forn">${forns.map(([id, n]) => `<option value="${id}" ${id === forn ? 'selected' : ''}>${esc(n || '—')} (${pend.filter(o => o.fornecedor_id === id).length} OS)</option>`).join('')}</select></label>
-      <label class="campo">Período da medição — de *<input type="date" name="ini" required></label><label class="campo">até *<input type="date" name="fim" required></label></div></div>
+      <label class="campo largo">Fornecedor *<select name="forn" class="filtro-local">${forns.map(([id, n]) => `<option value="${id}" ${id === forn ? 'selected' : ''}>${esc(n || '—')} (${pend.filter(o => o.fornecedor_id === id).length} OS)</option>`).join('')}</select></label>
+      <label class="campo">Filtrar as OS pela data de *<select name="base" class="filtro-local">${Object.entries(BASES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+      <label class="campo">Período da medição — de *<input type="date" name="ini" required></label><label class="campo">até *<input type="date" name="fim" required></label>
+      <label class="check largo"><input type="checkbox" name="so"> Mostrar só as OS dentro do período</label></div>
+      <div class="acoes" style="margin-top:8px"><button type="button" class="btn" id="mf-per">Marcar as do período</button><button type="button" class="btn" id="mf-tod">Marcar todas</button><button type="button" class="btn" id="mf-nen">Desmarcar todas</button></div></div>
     <div class="cartao"><h2>OS encerradas deste fornecedor</h2><div id="mf-lista"></div></div>
     <div class="cartao"><div class="acoes"><button class="btn prim">Criar fechamento</button><a class="btn" href="#/fechamentos?setor=manutencao">Cancelar</a></div></div></form>`;
   const f = $('#mf-f'), marc = new Set();
-  const noPer = o => { const d = (o.liberado_em || '').slice(0, 10); return d >= f.ini.value && d <= f.fim.value; };
-  const desenhar = () => { const ls = doF(), sel = ls.filter(o => marc.has(o.id));
-    $('#mf-lista').innerHTML = `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th></th><th>OS</th><th>Frota</th><th>Liberação</th><th>Validação</th><th>Serviço</th><th class="num">Mão de obra</th><th class="num">Peças do terceiro</th><th class="num">Total</th></tr></thead><tbody>
-      ${ls.map(o => `<tr style="${marc.has(o.id) ? '' : 'opacity:.55'}"><td><input type="checkbox" data-os="${o.id}" ${marc.has(o.id) ? 'checked' : ''} style="width:18px;height:18px"></td><td class="nowrap"><a href="#/manut/os/ver/${o.id}"><b>${esc(o.numero)}</b></a></td>
-        <td>${esc(o.frota || '')}</td><td class="nowrap">${dataHoraBR(o.liberado_em)}${noPer(o) ? '' : ' <span class="tag">fora do período</span>'}</td><td>${o.validacao === 'validada' ? '<span class="tag verde">validada</span>' : `<span class="tag amarelo">${esc(o.validacao || 'pendente')}</span>`}</td>
-        <td>${esc(o.problema || '')}</td><td class="num">${brl(o.servico)}</td><td class="num">${brl(o.pecas)}</td><td class="num"><b>${brl(o.valor)}</b></td></tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="8"><b>No fechamento: ${sel.length} OS</b> · ficam para o próximo: ${ls.length - sel.length}</td><td class="num"><b>${brl(sel.reduce((s, o) => s + Number(o.valor || 0), 0))}</b></td></tr></tfoot></table></div>`;
-    $$('#mf-lista [data-os]').forEach(c => c.onchange = () => { c.checked ? marc.add(c.dataset.os) : marc.delete(c.dataset.os); desenhar(); }); };
-  const auto = () => { marc.clear(); doF().filter(noPer).forEach(o => marc.add(o.id)); desenhar(); };
-  f.ini.value = ini0(); f.fim.value = fim0(); auto();
-  f.forn.onchange = () => { forn = f.forn.value; f.ini.value = ini0(); f.fim.value = fim0(); auto(); };
-  f.ini.onchange = f.fim.onchange = auto;
+  const noPer = o => { const d = dia(o, f.base.value); return d >= f.ini.value && d <= f.fim.value; };
+  const desenhar = () => { const todas = doF(), ls = f.so.checked ? todas.filter(o => noPer(o) || marc.has(o.id)) : todas, sel = todas.filter(o => marc.has(o.id)), b = f.base.value;
+    const cel = (o, k) => `<td class="nowrap" style="${k === b ? 'font-weight:600' : ''}">${o[k] ? dataBR(o[k].slice(0, 10)) : '—'}</td>`;
+    $('#mf-lista').innerHTML = `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th><input type="checkbox" id="mf-all" title="Marcar/desmarcar as listadas" style="width:18px;height:18px" ${ls.length && ls.every(o => marc.has(o.id)) ? 'checked' : ''}></th><th>OS</th><th>Frota</th>
+      ${Object.entries(BASES).map(([k, t]) => `<th style="${k === b ? 'color:var(--verde)' : ''}">${t.replace(' da OS', '')}</th>`).join('')}<th>Validação</th><th>Serviço</th><th class="num">Mão de obra</th><th class="num">Peças do terceiro</th><th class="num">Total</th></tr></thead><tbody>
+      ${ls.map(o => `<tr style="${marc.has(o.id) ? '' : 'opacity:.6'}"><td><input type="checkbox" data-os="${o.id}" ${marc.has(o.id) ? 'checked' : ''} style="width:18px;height:18px"></td><td class="nowrap"><a href="#/manut/os/ver/${o.id}"><b>${esc(o.numero)}</b></a>${noPer(o) ? '' : ' <span class="tag">fora do período</span>'}</td>
+        <td>${esc(o.frota || '')}</td>${cel(o, 'aberta_em')}${cel(o, 'atendimento_em')}${cel(o, 'liberado_em')}<td>${o.validacao === 'validada' ? '<span class="tag verde">validada</span>' : `<span class="tag amarelo">${esc(o.validacao || 'pendente')}</span>`}</td>
+        <td>${esc(o.problema || '')}</td><td class="num">${brl(o.servico)}</td><td class="num">${brl(o.pecas)}</td><td class="num"><b>${brl(o.valor)}</b></td></tr>`).join('') || '<tr><td colspan="11" class="muted">Nenhuma OS no período. Ajuste as datas ou desligue “Mostrar só as OS dentro do período”.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="10"><b>No fechamento: ${sel.length} OS</b> · ficam para o próximo: ${todas.length - sel.length}</td><td class="num"><b>${brl(sel.reduce((s, o) => s + Number(o.valor || 0), 0))}</b></td></tr></tfoot></table></div>`;
+    $$('#mf-lista [data-os]').forEach(c => c.onchange = () => { c.checked ? marc.add(c.dataset.os) : marc.delete(c.dataset.os); desenhar(); });
+    $('#mf-all').onchange = e => { ls.forEach(o => e.target.checked ? marc.add(o.id) : marc.delete(o.id)); desenhar(); }; };
+  const doPeriodo = () => { marc.clear(); doF().filter(noPer).forEach(o => marc.add(o.id)); desenhar(); };
+  f.ini.value = ini0(f.base.value); f.fim.value = fim0(f.base.value); doPeriodo();
+  f.forn.onchange = () => { forn = f.forn.value; f.ini.value = ini0(f.base.value); f.fim.value = fim0(f.base.value); doPeriodo(); };
+  f.base.onchange = f.ini.onchange = f.fim.onchange = f.so.onchange = desenhar;
+  $('#mf-per').onclick = doPeriodo; $('#mf-tod').onclick = () => { doF().forEach(o => marc.add(o.id)); desenhar(); }; $('#mf-nen').onclick = () => { marc.clear(); desenhar(); };
   f.onsubmit = async e => { e.preventDefault(); if (!marc.size) return aviso('Marque as OS que o fornecedor cobrou nesta medição.', true);
+    if (f.fim.value < f.ini.value) return aviso('O fim do período é anterior ao início.', true);
     await ocupado(e.submitter, async () => { try { const id = await api.rpc('manut_fech_criar', { p_fornecedor: forn, p_ini: f.ini.value, p_fim: f.fim.value, p_os: [...marc] });
       aviso('Fechamento criado. Anexe a medição do fornecedor e envie para aprovação.'); location.hash = '#/manut/fechamento/ver/' + id; } catch (err) { falha(err); } }); };
 });
+
+// ---------- documentos fiscais do fechamento: várias notas e boletos, lidos do arquivo e somados ----------
+const MFD_TIPOS = { NF: 'Nota fiscal', Fatura: 'Fatura', Recibo: 'Recibo', Boleto: 'Boleto', Outro: 'Outro (não soma)' };
+const mfdEhNota = t => ['NF', 'Fatura', 'Recibo'].includes(t);
+const mfdNum = s => { s = String(s || '').replace(/[^\d,.-]/g, ''); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, ''); const n = Number(s); return isFinite(n) ? n : null; };
+const mfdData = s => { const m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})/) || String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (!m) return null; return m[1].length === 4 ? `${m[1]}-${m[2]}-${m[3]}` : `${m[3]}-${m[2]}-${m[1]}`; };
+function mfdLinha(txt) { // linha digitável de boleto bancário (47 dígitos): valor e vencimento saem dela
+  const m = String(txt).replace(/[^\d\s.]/g, ' ').match(/\d{5}\.?\d{5}\s*\d{5}\.?\d{6}\s*\d{5}\.?\d{6}\s*\d\s*\d{14}/); if (!m) return null;
+  const d = m[0].replace(/\D/g, ''); if (d.length !== 47) return null;
+  const fator = +d.slice(33, 37), valor = +d.slice(37) / 100; let venc = null;
+  if (fator >= 1000) { const v = new Date(Date.UTC(1997, 9, 7) + fator * 864e5); const n = new Date(Date.UTC(2025, 1, 22) + (fator - 1000) * 864e5); venc = (v < new Date(Date.UTC(2025, 1, 22)) && v.getUTCFullYear() < 2025 ? n : n).toISOString().slice(0, 10); }
+  return { linha: d, valor: valor > 0 ? valor : null, venc };
+}
+async function mfdLer(file) { // lê PDF (texto) ou XML de NF-e / NFS-e e sugere tipo, número, datas e valor
+  const r = { tipo: 'NF', numero: '', emissao: null, valor: null, vencimento: null, linha: null, texto: '', lido: false };
+  try {
+    if (/xml/i.test(file.type) || /\.xml$/i.test(file.name)) {
+      const x = new DOMParser().parseFromString(await file.text(), 'application/xml'), g = (...ns) => { for (const n of ns) { const e = x.getElementsByTagName(n)[0] || x.getElementsByTagNameNS('*', n)[0]; if (e?.textContent?.trim()) return e.textContent.trim(); } return null; };
+      r.numero = g('nNF', 'nNFSe', 'Numero', 'NumeroNfse') || ''; r.emissao = mfdData(g('dhEmi', 'dEmi', 'DataEmissao', 'dhProc'));
+      r.valor = mfdNum(g('vNF', 'vLiq', 'ValorLiquidoNfse', 'ValorServicos', 'vServ')); r.vencimento = mfdData(g('dVenc')); r.lido = !!(r.numero || r.valor); return r;
+    }
+    if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+      await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; let t = '';
+      for (let p = 1; p <= Math.min(pdf.numPages, 4); p++) t += (await (await pdf.getPage(p)).getTextContent()).items.map(i => i.str).join(' ') + '\n';
+      r.texto = t; const T = t.replace(/\s+/g, ' ');
+      const bol = mfdLinha(T), ehBol = !!bol || /linha digit[áa]vel|ficha de compensa|nosso n[úu]mero|pag[áa]vel (em qualquer|preferencialmente)/i.test(T);
+      const ehNf = /DANFE|NFS-?e|nota fiscal|documento auxiliar da nota/i.test(T);
+      if (ehBol && (!ehNf || bol)) { r.tipo = 'Boleto'; if (bol) { r.linha = bol.linha; r.valor = bol.valor; r.vencimento = bol.venc; }
+        if (!r.valor) r.valor = mfdNum((T.match(/valor do documento\D{0,30}([\d.]+,\d{2})/i) || [])[1]);
+        if (!r.vencimento) r.vencimento = mfdData((T.match(/vencimento\D{0,20}(\d{2}\/\d{2}\/\d{4})/i) || [])[1]);
+        r.numero = ((T.match(/n[úu]mero do documento\D{0,20}([\w\/.-]{1,20})/i) || [])[1] || '').trim(); }
+      else { r.tipo = /fatura/i.test(T) && !ehNf ? 'Fatura' : /recibo/i.test(T) && !ehNf ? 'Recibo' : 'NF';
+        r.numero = ((T.match(/(?:n[úu]mero da (?:nota|nfs-?e)|nfs-?e n[ºo°.]*|nota fiscal (?:eletr[ôo]nica )?n[ºo°.]*|\bn[ºo°]\.?)\s*[:\-]?\s*(\d[\d.]{0,12})/i) || [])[1] || '').replace(/\./g, '').replace(/^0+(?=\d)/, '');
+        r.valor = mfdNum((T.match(/(?:valor total da nota|v\.? ?total da nota|valor l[íi]quido(?: da nota| da nfs-?e)?|valor total do servi[çc]o|valor dos servi[çc]os|valor total)\D{0,40}?([\d.]+,\d{2})/i) || [])[1]);
+        r.emissao = mfdData((T.match(/(?:data (?:e hora )?(?:de |da )?emiss[ãa]o|emitida em|emiss[ãa]o)\D{0,25}(\d{2}\/\d{2}\/\d{4})/i) || [])[1]);
+        r.vencimento = mfdData((T.match(/vencimento\D{0,20}(\d{2}\/\d{2}\/\d{4})/i) || [])[1]); if (bol) r.linha = bol.linha; }
+      r.lido = !!(r.numero || r.valor);
+    }
+  } catch (err) { console.warn('leitura do documento', err); }
+  return r;
+}
+async function mfdPainel(host, D, id, ed) {
+  const alvo = Number(D.pedido?.valor_total ?? D.f.valor_medicao ?? D.f.valor_lancado);
+  let docs = [], anx = {};
+  const carregar = async () => { const [ds, as] = await Promise.all([api.listar('manut_fechamento_docs', `fechamento_id=eq.${id}&cancelado_em=is.null&order=criado_em`).catch(() => []),
+    api.listar('anexos', `entidade=eq.manut_fechamento&entidade_id=eq.${id}&cancelado_em=is.null`).catch(() => [])]); docs = ds || []; anx = Object.fromEntries((as || []).map(a => [a.id, a])); };
+  const somas = () => { const ns = docs.filter(d => mfdEhNota(d.tipo)), bs = docs.filter(d => d.tipo === 'Boleto');
+    return { ns, bs, sn: ns.reduce((s, d) => s + Number(d.valor || 0), 0), sb: bs.reduce((s, d) => s + Number(d.valor || 0), 0),
+      semBol: bs.length ? ns.filter(n => !bs.some(b => b.nf_ref === n.id)) : [], bolSem: bs.filter(b => !b.nf_ref) }; };
+  const ok = v => Math.abs(v) < 0.01;
+  const ligar = () => { // boleto sem nota: liga pela nota citada no texto ou pelo mesmo valor (quando só há uma candidata)
+    const mud = []; const { ns, bs } = somas();
+    bs.filter(b => !b.nf_ref).forEach(b => { const livres = ns.filter(n => !bs.some(x => x.nf_ref === n.id));
+      let c = b._texto ? livres.filter(n => n.numero && new RegExp('\\b0*' + String(n.numero).replace(/\D/g, '') + '\\b').test(b._texto)) : [];
+      if (c.length !== 1) c = livres.filter(n => Math.abs(Number(n.valor || 0) - Number(b.valor || 0)) < 0.01);
+      if (c.length === 1) { b.nf_ref = c[0].id; mud.push(b); } }); return mud; };
+  const salvar = async (d, campos) => { Object.assign(d, campos); try { await api.alterar('manut_fechamento_docs', `id=eq.${d.id}`, { ...campos, atualizado_em: new Date().toISOString(), atualizado_por: estado.usuario.id }); } catch (err) { falha(err); } };
+  const desenhar = () => { const S = somas(), dN = S.sn - alvo, dB = S.bs.length ? S.sb - S.sn : 0, pode = ed && D.f.status === 'aguardando_documentos';
+    const opNf = sel => `<option value="">— escolher a nota —</option>${S.ns.map(n => `<option value="${n.id}" ${n.id === sel ? 'selected' : ''}>${esc(MFD_TIPOS[n.tipo] + ' ' + (n.numero || 's/ nº'))} · ${brl(n.valor)}</option>`).join('')}`;
+    const opOs = sel => `<option value="">—</option>${D.os.map(o => `<option value="${o.id}" ${o.id === sel ? 'selected' : ''}>${esc(o.numero)}${o.frota ? ' · ' + esc(o.frota) : ''}</option>`).join('')}`;
+    const card = (t, v, cor, sub) => `<div style="flex:1 1 170px;border:1px solid var(--borda,#D7DFE5);border-left:4px solid ${cor};border-radius:10px;padding:10px 12px"><div class="muted" style="font-size:12px">${t}</div><div style="font-size:1.25rem;font-weight:800">${v}</div><div style="font-size:12px">${sub || ''}</div></div>`;
+    host.innerHTML = `<div class="cartao"><h2>Documentos fiscais (${docs.length})</h2>
+      <p class="muted" style="margin:2px 0 10px">Anexe <b>todas</b> as notas e boletos do fornecedor — um ou vários arquivos (PDF, XML ou foto). O sistema lê número, valor e vencimento quando consegue, liga cada boleto à sua nota e soma tudo para conferir com o valor do fechamento. Confira os campos lidos antes de concluir.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        ${card('Valor do fechamento (pedido)', brl(alvo), 'var(--verde,#02654D)', esc(D.pedido?.numero || ''))}
+        ${card('Soma das notas', brl(S.sn), ok(dN) ? '#2BB673' : '#D64545', S.ns.length ? (ok(dN) ? '✔ bate com o fechamento' : `diferença ${brl(dN)}`) : 'nenhuma nota lançada')}
+        ${card('Soma dos boletos', S.bs.length ? brl(S.sb) : '—', !S.bs.length ? '#9AA5B1' : ok(dB) ? '#2BB673' : '#D64545', S.bs.length ? (ok(dB) ? '✔ bate com as notas' : `diferença ${brl(dB)}`) : 'sem boleto: o vencimento vem das notas')}
+        ${card('Pendências', String(S.semBol.length + S.bolSem.length), S.semBol.length + S.bolSem.length ? '#E2B93B' : '#2BB673', [S.bolSem.length && `${S.bolSem.length} boleto(s) sem nota`, S.semBol.length && `${S.semBol.length} nota(s) sem boleto`].filter(Boolean).join(' · ') || 'tudo ligado')}</div>
+      ${pode ? `<label class="campo largo" id="mfd-drop" style="border:2px dashed var(--borda,#D7DFE5);border-radius:12px;padding:14px;text-align:center;cursor:pointer">📎 <b>Anexar notas e boletos</b> — clique ou arraste aqui vários arquivos de uma vez<input type="file" id="mfd-arq" multiple accept="application/pdf,image/*,.xml,text/xml" style="display:none"></label>` : ''}
+      ${docs.length ? `<div class="tabela-wrap" style="margin-top:10px"><table class="tabela compacta"><thead><tr><th>Arquivo</th><th>Tipo</th><th>Número</th><th>Emissão</th><th class="num">Valor (R$)</th><th>Vencimento</th><th>Boleto da nota / linha digitável</th><th>OS (opcional)</th>${pode ? '<th></th>' : ''}</tr></thead><tbody>
+        ${docs.map(d => { const a = anx[d.anexo_id]; const dis = pode ? '' : 'disabled';
+          return `<tr data-d="${d.id}"><td style="max-width:180px">${a ? `<span class="anexo" data-arquivo="${esc(a.caminho_arquivo)}" title="Abrir">${/pdf/.test(a.tipo_mime || '') ? '📄' : /xml/.test(a.tipo_mime || '') ? '🧾' : '🖼️'} ${esc(a.nome_original || 'arquivo')}</span>` : '—'}${d.lido_auto ? '<div class="muted" style="font-size:11px">lido do arquivo · confira</div>' : ''}</td>
+          <td><select data-c="tipo" ${dis}>${Object.entries(MFD_TIPOS).map(([k, t]) => `<option value="${k}" ${k === d.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+          <td><input data-c="numero" value="${esc(d.numero || '')}" style="width:110px" ${dis}></td>
+          <td><input type="date" data-c="emissao" value="${d.emissao || ''}" ${dis}></td>
+          <td class="num"><input data-c="valor" inputmode="decimal" value="${d.valor != null ? Number(d.valor).toFixed(2).replace('.', ',') : ''}" style="width:110px;text-align:right" ${dis}></td>
+          <td><input type="date" data-c="vencimento" value="${d.vencimento || ''}" ${dis}></td>
+          <td>${d.tipo === 'Boleto' ? `<select data-c="nf_ref" ${dis} style="${d.nf_ref ? '' : 'border-color:#E2B93B'}">${opNf(d.nf_ref)}</select><input data-c="linha_digitavel" value="${esc(d.linha_digitavel || '')}" placeholder="linha digitável" style="width:100%;margin-top:4px;font-size:12px" ${dis}>`
+            : mfdEhNota(d.tipo) ? (() => { const bs = S.bs.filter(b => b.nf_ref === d.id); return bs.length ? bs.map(b => `<span class="tag verde">boleto ${brl(b.valor)} · venc. ${dataBR(b.vencimento)}</span>`).join(' ') : `<span class="muted">${S.bs.length ? 'sem boleto ligado' : 'pagamento pelo vencimento da nota'}</span>`; })() : ''}</td>
+          <td><select data-c="os_id" ${dis}>${opOs(d.os_id)}</select></td>
+          ${pode ? `<td class="nowrap"><button type="button" class="btn peq" data-dup="${d.id}" title="Este arquivo tem outro documento (ex.: nota e boleto no mesmo PDF)">＋ outro doc.</button> <button type="button" class="btn peq perigo" data-rm="${d.id}" title="Retirar">×</button></td>` : ''}</tr>`; }).join('')}</tbody>
+        <tfoot><tr><td colspan="4"><b>Notas</b> ${S.ns.length} · <b>Boletos</b> ${S.bs.length}</td><td class="num"><b>${brl(S.sn)}</b></td><td colspan="${pode ? 4 : 3}"></td></tr></tfoot></table></div>` : '<p class="muted">Nenhum documento fiscal lançado ainda.</p>'}</div>`;
+    if (!pode) return;
+    const inp = $('#mfd-arq', host), drop = $('#mfd-drop', host);
+    inp.onchange = () => enviar([...inp.files]);
+    drop.ondragover = e => { e.preventDefault(); drop.style.borderColor = 'var(--verde,#02654D)'; }; drop.ondragleave = () => drop.style.borderColor = '';
+    drop.ondrop = e => { e.preventDefault(); drop.style.borderColor = ''; enviar([...e.dataTransfer.files]); };
+    $$('[data-c]', host).forEach(el => el.onchange = async () => { const d = docs.find(x => x.id === el.closest('tr').dataset.d), c = el.dataset.c; let v = el.value;
+      if (c === 'valor') v = num(v) || null; else if (!v) v = null; else if (c === 'linha_digitavel') { const l = mfdLinha(v); v = v.replace(/\D/g, ''); if (l && !d.vencimento) await salvar(d, { vencimento: l.venc }); }
+      await salvar(d, { [c]: v }); if (c === 'tipo' && v !== 'Boleto' && d.nf_ref) await salvar(d, { nf_ref: null });
+      if (c === 'tipo' || c === 'valor' || c === 'numero') for (const b of ligar()) await salvar(b, { nf_ref: b.nf_ref }); desenhar(); });
+    $$('[data-rm]', host).forEach(b => b.onclick = async () => { const d = docs.find(x => x.id === b.dataset.rm); if (!await confirmar(`Retirar ${MFD_TIPOS[d.tipo]} ${d.numero || ''} da lista? O arquivo continua anexado.`, { botao: 'Retirar' })) return;
+      try { await api.alterar('manut_fechamento_docs', `id=eq.${d.id}`, { cancelado_em: new Date().toISOString(), cancelado_por: estado.usuario.id });
+        for (const x of docs.filter(x => x.nf_ref === d.id)) await salvar(x, { nf_ref: null }); docs = docs.filter(x => x.id !== d.id); desenhar(); } catch (err) { falha(err); } });
+    $$('[data-dup]', host).forEach(b => b.onclick = async () => { const d = docs.find(x => x.id === b.dataset.dup);
+      try { const [n] = await api.inserir('manut_fechamento_docs', { fechamento_id: id, anexo_id: d.anexo_id, tipo: d.tipo === 'Boleto' ? 'NF' : 'Boleto', criado_por: estado.usuario.id }); docs.push(n); desenhar(); } catch (err) { falha(err); } });
+  };
+  const enviar = async arqs => { if (!arqs.length) return; const tot = arqs.length; let i = 0;
+    for (const original of arqs) { i++; aviso(`Lendo e anexando ${i} de ${tot}: ${original.name}`);
+      try { const info = await mfdLer(original), fz = await prepararArquivo(original), caminho = `manut_fechamento/${id}/${Date.now()}-${nomeArquivo(fz.name)}`;
+        await api.enviarArquivo(caminho, fz);
+        const [a] = await api.inserir('anexos', { entidade: 'manut_fechamento', entidade_id: id, caminho_arquivo: caminho, nome_original: original.name, tipo_mime: fz.type || 'application/octet-stream', tamanho_bytes: fz.size, enviado_por: estado.usuario.id, descricao: 'Documento fiscal' });
+        anx[a.id] = a;
+        const base = { fechamento_id: id, anexo_id: a.id, criado_por: estado.usuario.id, lido_auto: info.lido };
+        const [n] = await api.inserir('manut_fechamento_docs', { ...base, tipo: info.tipo, numero: info.numero || null, emissao: info.emissao, valor: info.valor, vencimento: info.vencimento, linha_digitavel: info.tipo === 'Boleto' ? info.linha : null });
+        n._texto = info.texto; docs.push(n);
+        if (info.tipo !== 'Boleto' && info.linha) { const l = mfdLinha(info.linha) || {}; const [b] = await api.inserir('manut_fechamento_docs', { ...base, tipo: 'Boleto', valor: l.valor ?? info.valor, vencimento: l.venc ?? info.vencimento, linha_digitavel: info.linha, nf_ref: n.id }); docs.push(b); }
+      } catch (err) { falha(err); } }
+    for (const b of ligar()) await salvar(b, { nf_ref: b.nf_ref });
+    aviso(`${tot} arquivo(s) anexado(s). Confira número, valor e vencimento de cada documento.`); desenhar(); };
+  host.mfd = { somas, alvo };
+  await carregar(); desenhar();
+}
 
 // tela do fechamento
 rota('/manut/fechamento/ver/:id', async (tela, id) => {
@@ -538,7 +663,7 @@ rota('/manut/fechamento/ver/:id', async (tela, id) => {
     ${f.status !== 'cancelado' ? `<div class="cartao"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${passos.map((p, i) => `<span class="tag ${i < idx ? 'verde' : i === idx ? 'azul' : ''}">${i + 1}. ${p}${i < idx ? ' ✓' : ''}</span>`).join('<span class="muted">→</span>')}</div>
       ${f.devolvido_motivo && f.status === 'conferencia' ? `<p class="txt-verm" style="margin:8px 0 0"><b>Devolvido:</b> ${esc(f.devolvido_motivo)}</p>` : ''}
       ${f.status === 'aprovacao' ? `<p class="muted" style="margin:8px 0 0">Aguardando: <b>${esc((D.aprovadores || []).join(', ') || '—')}</b> (${MF_ETAPA[f.etapa]}). ${regra}</p>` : ''}
-      ${f.status === 'aguardando_documentos' ? `<p class="muted" style="margin:8px 0 0">Baixe o PDF do pedido <b>${esc(D.pedido?.numero || '')}</b> e envie ao fornecedor. Quando chegar o documento fiscal (nota, fatura, boleto), anexe aqui e conclua.</p>` : ''}</div>` : `<div class="cartao"><b>Cancelado:</b> ${esc(f.motivo_cancelamento || '')}</div>`}
+      ${f.status === 'aguardando_documentos' ? `<p class="muted" style="margin:8px 0 0">Baixe o PDF do pedido <b>${esc(D.pedido?.numero || '')}</b> e envie ao fornecedor. Quando chegarem as notas e boletos (pode ser um ou vários de cada), anexe todos em “Documentos fiscais”, confira a soma e conclua.</p>` : ''}</div>` : `<div class="cartao"><b>Cancelado:</b> ${esc(f.motivo_cancelamento || '')}</div>`}
     <div class="cartao"><div class="form">
       <div><div class="muted">Fornecedor</div><b>${esc(D.fornecedor?.razao_social || '')}</b><div class="muted">${esc(D.fornecedor?.documento || '')}</div></div>
       <div><div class="muted">Lançado nas OS</div><b>${brl(lanc)}</b></div>
@@ -553,10 +678,12 @@ rota('/manut/fechamento/ver/:id', async (tela, id) => {
       <tfoot><tr><td colspan="7"><b>Total lançado</b></td><td class="num"><b>${brl(lanc)}</b></td></tr></tfoot></table></div></div>
     <div class="cartao"><h2>Anexos</h2>${anx}
       ${ed && f.status === 'conferencia' ? '<label class="campo" style="margin-top:8px">Anexar a medição do fornecedor *<input type="file" id="mf-med" multiple accept="image/*,application/pdf,.xls,.xlsx,.csv"></label>' : ''}
-      ${ed && f.status === 'aguardando_documentos' ? '<label class="campo" style="margin-top:8px">Anexar o documento fiscal (nota, fatura, boleto) *<input type="file" id="mf-doc" multiple accept="image/*,application/pdf,.xml"></label>' : ''}</div>
+      </div>
+    ${['aguardando_documentos', 'concluido'].includes(f.status) ? '<div id="mf-docs"></div>' : ''}
     ${(f.aprovacoes || []).length ? `<div class="cartao"><h2>Aprovações</h2><ul class="lista-simples">${f.aprovacoes.map(a => `<li><span><b>${a.decisao === 'aprovado' ? '✓ Aprovado' : '↩ Devolvido'}</b> · ${esc(MF_ETAPA[a.etapa] || a.etapa)} · ${esc(D.nomes[a.por] || '')} · ${dataHoraBR(a.em)}${a.motivo ? ' · ' + esc(a.motivo) : ''}</span></li>`).join('')}</ul></div>` : ''}`;
   const anexarCom = (sel, desc) => $(sel)?.addEventListener('change', async ev => { try { await anexar('manut_fechamento', id, [...ev.target.files], desc); aviso('Anexado.'); navegar(); } catch (err) { falha(err); } });
-  anexarCom('#mf-med', 'Medição do fornecedor'); anexarCom('#mf-doc', 'Documento fiscal');
+  anexarCom('#mf-med', 'Medição do fornecedor');
+  if ($('#mf-docs')) mfdPainel($('#mf-docs'), D, id, ed).catch(falha);
   $('#mf-enviar')?.addEventListener('click', async () => {
     const r = await modal(`<form><h2>Enviar para aprovação</h2><p class="muted">Lançado nas OS: <b>${brl(lanc)}</b>. Informe o valor da medição do fornecedor.</p><div class="form">
       <label class="campo">Valor da medição (R$) *<input name="valor" inputmode="decimal" required value="${(med ?? lanc).toFixed(2).replace('.', ',')}"></label>
@@ -574,20 +701,20 @@ rota('/manut/fechamento/ver/:id', async (tela, id) => {
   $('#mf-aprovar')?.addEventListener('click', () => decidir(true)); $('#mf-devolver')?.addEventListener('click', () => decidir(false));
   $('#mf-cancelar')?.addEventListener('click', async () => { const r = await confirmar(`Cancelar o fechamento ${f.numero}? As OS voltam para "a fechar".`, { comMotivo: true, botao: 'Cancelar fechamento' }); if (!r) return;
     try { await api.rpc('manut_fech_cancelar', { p_id: id, p_motivo: r.motivo || r }); aviso('Fechamento cancelado.'); navegar(); } catch (err) { falha(err); } });
-  $('#mf-concluir')?.addEventListener('click', async () => { const tp = D.pedido?.valor_total ?? med;
-    const r = await modal(`<form><h2>Concluir fechamento ${esc(f.numero)}</h2><p class="muted">Pedido ${esc(D.pedido?.numero || '')} · ${brl(tp)}. A conta vai para o contas a pagar.</p><div class="form">
-      <label class="campo">Documento *<select name="tipo"><option value="NF">Nota fiscal</option><option value="Fatura">Fatura</option><option value="Boleto">Boleto</option><option value="Recibo">Recibo</option></select></label>
-      <label class="campo">Número *<input name="numero" required></label>
-      <label class="campo">Emissão *<input type="date" name="data" required value="${hojeISO()}"></label>
-      <label class="campo">Valor (R$) *<input name="valor" inputmode="decimal" required value="${Number(tp).toFixed(2).replace('.', ',')}"></label>
-      <label class="campo">Vencimento *<input type="date" name="venc" required></label>
-      <label class="campo largo">Linha digitável do boleto<input name="linha"></label>
-      <label class="campo largo">Divergência (obrigatória se o valor for diferente do pedido)<textarea name="div" rows="2"></textarea></label></div>
+  $('#mf-concluir')?.addEventListener('click', async () => { const P = $('#mf-docs')?.mfd; if (!P) return; const S = P.somas(), alvo = P.alvo;
+    if (!S.ns.length) return aviso('Anexe e confira as notas fiscais (ou fatura/recibo) antes de concluir.', true);
+    if (S.ns.some(n => !n.numero || !(Number(n.valor) > 0)) || S.bs.some(b => !(Number(b.valor) > 0))) return aviso('Há documento sem número ou sem valor na lista. Confira antes de concluir.', true);
+    if (S.bs.length && Math.abs(S.sb - S.sn) >= 0.01) return aviso(`A soma dos boletos (${brl(S.sb)}) não bate com a soma das notas (${brl(S.sn)}).`, true);
+    if (S.bs.length ? S.bs.some(b => !b.vencimento) : S.ns.some(n => !n.vencimento)) return aviso(S.bs.length ? 'Informe o vencimento de todos os boletos.' : 'Sem boleto: informe o vencimento de cada nota.', true);
+    if (S.ns.some(n => !n.emissao)) return aviso('Informe a data de emissão de todas as notas.', true);
+    const dif = S.sn - alvo;
+    const r = await modal(`<form><h2>Concluir fechamento ${esc(f.numero)}</h2><p>${S.ns.length} nota(s) somando <b>${brl(S.sn)}</b>${S.bs.length ? ` · ${S.bs.length} boleto(s)` : ''}. A conta vai para o contas a pagar${(S.bs.length || S.ns.length) > 1 ? ' com uma parcela por vencimento' : ''}, com todos os arquivos anexados.</p>
+      ${Math.abs(dif) >= 0.01 ? `<p class="txt-verm">A soma das notas está ${brl(Math.abs(dif))} ${dif > 0 ? 'acima' : 'abaixo'} do valor do fechamento (${brl(alvo)}).</p><div class="form"><label class="campo largo">Justifique a divergência *<textarea name="div" rows="2"></textarea></label></div>` : ''}
+      ${S.semBol.length || S.bolSem.length ? `<p class="muted">Atenção: ${[S.bolSem.length && S.bolSem.length + ' boleto(s) sem nota ligada', S.semBol.length && S.semBol.length + ' nota(s) sem boleto'].filter(Boolean).join(' e ')}.</p>` : ''}
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Concluir</button></div></form>`,
-      { validar: d => !d.numero?.trim() ? 'Informe o número do documento.' : !(num(d.valor) > 0) ? 'Informe o valor.' : !d.venc ? 'Informe o vencimento.' : Math.abs(num(d.valor) - Number(tp)) > 0.009 && !d.div?.trim() ? 'O valor é diferente do pedido: explique a divergência.' : null });
+      { validar: d => Math.abs(dif) >= 0.01 && !d.div?.trim() ? 'Explique a divergência entre as notas e o fechamento.' : null });
     if (!r) return;
-    try { await api.rpc('manut_fech_concluir', { p_id: id, p_tipo: r.tipo, p_numero: r.numero, p_data: r.data, p_valor: num(r.valor), p_vencimento: r.venc, p_linha: r.linha || null, p_divergencia: r.div || null });
-      aviso('Fechamento concluído. A conta foi para o contas a pagar.'); navegar(); } catch (err) { falha(err); } });
+    try { await api.rpc('manut_fech_concluir_docs', { p_id: id, p_divergencia: r.div || null }); aviso('Fechamento concluído. A conta foi para o contas a pagar.'); navegar(); } catch (err) { falha(err); } });
   $('#mf-pdf')?.addEventListener('click', e => ocupado(e.target, () => mfPdfPedido(D).catch(falha)));
 });
 
