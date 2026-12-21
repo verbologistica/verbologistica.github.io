@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#02654D">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../gestao/icon-192.png">
+<link rel="apple-touch-icon" href="../gestao/icon-192.png">
+<title>Estrutura organizacional Verbo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--verde:#02654D;--escuro:#0C1D18;--ouro:#DDA936;
+--bg:light-dark(#F4F7F6,#0E1513);--card:light-dark(#fff,#16201D);--ink:light-dark(#1E2A27,#E6EEEB);--mut:light-dark(#5A6A77,#9DB0AA);--ln:light-dark(#D7DFE5,#2A3833);--suave:light-dark(#E2F0EB,#173029)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Montserrat,Inter,sans-serif;margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.topo{background:var(--verde);color:#fff;position:relative;overflow:hidden}
+.topo::after{content:"";position:absolute;right:-150px;top:-40px;width:300px;height:220px;background:linear-gradient(115deg,transparent 42%,var(--ouro) 42% 50%,rgba(0,0,0,.18) 50%);pointer-events:none}
+.topo .in{max-width:1500px;margin:auto;padding:18px 20px 0;position:relative;z-index:1}
+.lin1{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.lin1 img{height:40px}
+.lin1 h1{font-size:clamp(24px,3vw,34px);line-height:1.05}
+.lin1 p{margin:4px 0 0;opacity:.85;font-size:14px}
+.acoes{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:2}
+.bt{border:1px solid var(--ln);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 14px;min-height:40px;font-weight:600;font-size:14px}
+.bt:hover{border-color:var(--verde)}
+.bt.pri{background:var(--verde);color:#fff;border-color:var(--verde)}
+.bt.ouro{background:var(--ouro);color:var(--escuro);border-color:var(--ouro)}
+.bt.cl{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.35)}
+.bt.cl:hover{background:rgba(255,255,255,.22)}
+.bt:focus-visible,.no:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--ouro);outline-offset:2px}
+.abas{display:flex;gap:4px;margin-top:16px}
+.abas button{border:0;background:transparent;color:#fff;opacity:.8;padding:10px 16px;border-radius:10px 10px 0 0;font-weight:700}
+.abas button[aria-selected=true]{background:var(--bg);color:var(--verde);opacity:1}
+.st{font-size:12px;opacity:.9;margin-left:8px}
+main{max-width:1500px;margin:auto;padding:16px 20px 40px}
+.barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.barra input[type=search]{flex:1 1 220px;max-width:340px;border:1px solid var(--ln);background:var(--card);border-radius:10px;padding:9px 12px;font-size:16px}
+.dica{color:var(--mut);font-size:13px}
+.grade{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px}
+@media(max-width:1000px){.grade{grid-template-columns:1fr}}
+.tela{background:var(--card);border:1px solid var(--ln);border-radius:16px;overflow:auto;min-height:520px;max-height:78vh;position:relative}
+#arvoreWrap{transform-origin:0 0;padding:28px 24px 40px;display:inline-block;min-width:100%}
+.tree,.tree ul{list-style:none;margin:0;padding:0;display:flex;justify-content:center}
+.tree ul{padding-top:22px;position:relative}
+.tree li{position:relative;padding:22px 6px 0;display:flex;flex-direction:column;align-items:center}
+.tree>li{padding-top:0}
+.tree li::before,.tree li::after{content:"";position:absolute;top:0;width:50%;height:22px;border-top:2px solid #9FB8AE}
+.tree li::before{right:50%}.tree li::after{left:50%;border-left:2px solid #9FB8AE}
+.tree li:only-child::before,.tree li:only-child::after{display:none}
+.tree li:only-child{padding-top:22px}
+.tree>li:only-child{padding-top:0}
+.tree li:first-child::before,.tree li:last-child::after{border:0}
+.tree li:last-child::before{border-right:2px solid #9FB8AE;border-radius:0 8px 0 0}
+.tree li:first-child::after{border-radius:8px 0 0 0}
+.tree ul::before{content:"";position:absolute;top:0;left:50%;height:22px;border-left:2px solid #9FB8AE}
+.tree li:only-child::before{display:block;border:0;border-left:2px solid #9FB8AE;left:50%;right:auto;width:0}
+.tree>li:only-child::before{display:none}
+.no{width:200px;background:var(--card);border:1.5px solid var(--ln);border-radius:12px;padding:10px 12px 9px;text-align:left;position:relative;box-shadow:0 1px 3px rgba(12,29,24,.08);cursor:pointer}
+.no:hover{border-color:var(--verde)}
+.no .tp{font-size:11px;font-weight:700;color:var(--mut)}
+.no h3{font-size:13.5px;line-height:1.25;margin:2px 0 6px;color:var(--ink)}
+.no .ps{font-size:12.5px;line-height:1.35}
+.no .vaz{color:var(--mut);font-style:italic}
+.no .rod{display:flex;gap:6px;align-items:center;margin-top:7px;font-size:11px;color:var(--mut);flex-wrap:wrap}
+.tag{background:#FBEFCF;color:#7A5C12;border-radius:999px;padding:1px 8px;font-weight:700;font-size:11px}
+.no.diretoria{background:var(--escuro);border-color:var(--escuro)}
+.no.diretoria h3,.no.diretoria .ps{color:#fff}.no.diretoria .tp,.no.diretoria .rod{color:#B9CBC4}
+.no.area{background:var(--verde);border-color:var(--verde)}
+.no.area h3,.no.area .ps{color:#fff}.no.area .tp,.no.area .rod{color:#CFE6DD}
+.no.cargo{border-top:4px solid var(--ouro)}
+.no.alvo{outline:3px dashed var(--ouro);outline-offset:3px}
+.no.achou{box-shadow:0 0 0 4px var(--ouro)}
+.no.sel{box-shadow:0 0 0 3px var(--ouro)}
+.tog{position:absolute;bottom:-12px;left:50%;transform:translateX(-50%);width:24px;height:24px;border-radius:50%;border:1.5px solid var(--ln);background:var(--card);color:var(--ink);font-size:14px;line-height:1;padding:0;z-index:2}
+.cnt{position:absolute;top:8px;right:9px;font-size:11px;font-weight:700;opacity:.8}
+.bandeja{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:14px;max-height:78vh;overflow:auto}
+.bandeja h2{font-size:15px}
+.bandeja p{font-size:13px;color:var(--mut);margin:4px 0 10px}
+.chip{display:block;width:100%;text-align:left;border:1px solid var(--ln);background:var(--bg);border-radius:10px;padding:7px 10px;margin-bottom:6px;font-size:13px;cursor:grab}
+.chip small{display:block;color:var(--mut);font-size:11.5px}
+.doc{background:var(--card);border:1px solid var(--ln);border-radius:16px;padding:26px clamp(16px,4vw,48px);max-width:1000px;margin:auto}
+.doc .cap{display:flex;gap:16px;align-items:center;border-bottom:3px solid var(--ouro);padding-bottom:14px;margin-bottom:18px}
+.doc .cap h2{font-size:24px}
+.sec{border-left:4px solid var(--ln);padding:4px 0 6px 16px;margin:16px 0}
+.sec.t-diretoria{border-color:var(--escuro)}.sec.t-area{border-color:var(--verde)}.sec.t-cargo{border-color:var(--ouro)}.sec.t-diretoria h3{color:var(--escuro)}.sec.t-area h3{color:var(--verde)}
+.sec h3{font-size:17px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec h3 .num{color:var(--ouro);font-size:14px}
+.meta{font-size:13px;color:var(--mut);margin:3px 0 6px}
+.sec p{margin:6px 0;max-width:75ch}
+.sec h4{font-size:13px;margin:10px 0 2px;color:var(--verde)}
+.sec ul{margin:2px 0;padding-left:20px}
+.sec .ed{border:0;background:none;color:var(--verde);font-weight:700;font-size:13px;padding:2px 6px;margin-left:auto}
+aside#ed{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--card);border-left:1px solid var(--ln);box-shadow:-10px 0 30px rgba(0,0,0,.15);z-index:20;display:flex;flex-direction:column;transform:translateX(105%);transition:transform .2s}
+aside#ed.aberto{transform:none}
+@media(prefers-reduced-motion:reduce){aside#ed{transition:none}}
+.edc{display:flex;align-items:center;gap:10px;padding:14px 18px;background:var(--verde);color:#fff}
+.edc h2{font-size:16px;flex:1}
+.edb{padding:14px 18px;overflow:auto;flex:1}
+.edb label{display:block;font-size:12.5px;font-weight:700;color:var(--mut);margin:12px 0 4px}
+.edb input,.edb select,.edb textarea{width:100%;border:1px solid var(--ln);background:var(--bg);border-radius:9px;padding:9px 10px;font-size:16px}
+.edb textarea{resize:vertical;min-height:70px;line-height:1.4}
+.edb .duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edb .ajuda{font-size:12px;color:var(--mut);font-weight:400}
+.edr{display:flex;gap:8px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--ln)}
+.edr .bt{flex:1 1 auto}
+.perigo{color:#B3261E}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:40;padding:16px}
+.modal.on{display:flex}
+.modal>div{background:var(--card);border-radius:14px;padding:20px;max-width:440px;width:100%}
+.modal h2{font-size:17px;margin-bottom:8px}
+.modal .acoes{margin-top:16px;justify-content:flex-end}
+.aviso{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--escuro);color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:14px;display:none;max-width:90vw}
+.aviso.on{display:block}
+.vazio{padding:60px 20px;text-align:center;color:var(--mut)}
+.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin:10px 2px 0}
+.leg i{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px;vertical-align:-2px}
+.cap-out .tog{display:none}
+</style>
+</head>
+<body>
+<header class="topo"><div class="in">
+ <div class="lin1">
+  <img src="../gestao/doc-logo.png" alt="Verbo Logística">
+  <div><h1>Estrutura organizacional</h1><p>Organograma, cargos e atribuições · Verbo Logística</p></div>
+  <div class="acoes">
+   <button class="bt cl" id="bDesf" title="Desfazer a última alteração">↶ Desfazer</button>
+   <button class="bt ouro" id="bWord">Word</button>
+   <button class="bt cl" id="bExcel">Excel</button>
+   <button class="bt cl" id="bPdf">PDF</button>
+  </div>
+ </div>
+ <div class="abas" role="tablist">
+  <button role="tab" id="tOrg" aria-selected="true">Organograma</button>
+  <button role="tab" id="tDoc" aria-selected="false">Cargos e atribuições</button>
+  <span class="st" id="status"></span>
+ </div>
+</div></header>
+<main>
+ <section id="vOrg">
+  <div class="barra">
+   <input type="search" id="busca" placeholder="Buscar pessoa, área ou cargo">
+   <button class="bt" id="zMenos" aria-label="Diminuir zoom">−</button>
+   <button class="bt" id="zMais" aria-label="Aumentar zoom">+</button>
+   <button class="bt" id="zAjus">Ajustar à tela</button>
+   <button class="bt" id="bRec">Recolher níveis</button>
+   <button class="bt" id="bExp">Expandir tudo</button>
+   <button class="bt pri" id="bNovaRaiz">+ Nova caixa no topo</button>
+  </div>
+  <div class="grade">
+   <div class="tela" id="tela"><div id="arvoreWrap"><div class="vazio" id="msg">Carregando a estrutura…</div></div></div>
+   <div class="bandeja" id="bandeja"><h2>Pessoas a alocar</h2><p>Arraste um nome para a caixa do cargo. Para tirar alguém de um cargo, use a edição da caixa.</p><div id="pool"></div></div>
+  </div>
+  <div class="leg"><span><i style="background:#0C1D18"></i>Presidência e diretorias</span><span><i style="background:#02654D"></i>Gerências e áreas</span><span><i style="background:#fff;border:1.5px solid #D7DFE5;border-top:4px solid #DDA936"></i>Cargos</span><span><span class="tag">a confirmar</span> informação pendente de validação</span><span>Clique numa caixa para editar · arraste uma caixa sobre outra para mudar a subordinação</span></div>
+ </section>
+ <section id="vDoc" hidden><div class="doc" id="doc"></div></section>
+</main>
+<aside id="ed" aria-label="Editar caixa">
+ <div class="edc"><h2 id="edT">Editar</h2><button class="bt cl" id="edX" aria-label="Fechar">✕</button></div>
+ <div class="edb">
+  <label for="fNome">Nome da área ou cargo</label><input id="fNome">
+  <div class="duo">
+   <div><label for="fTipo">Tipo de caixa</label><select id="fTipo"><option value="diretoria">Presidência / Diretoria</option><option value="area">Gerência / Área</option><option value="cargo">Cargo</option></select></div>
+   <div><label for="fPai">Responde a</label><select id="fPai"></select></div>
+  </div>
+  <label for="fPes">Ocupantes <span class="ajuda">(um nome por linha)</span></label><textarea id="fPes" rows="3"></textarea>
+  <div class="duo">
+   <div><label for="fCbo">CBO</label><input id="fCbo" placeholder="0000-00"></div>
+   <div><label for="fCboF">Origem do CBO</label><select id="fCboF"><option value="">—</option><option value="sistema">Cadastro do Verbo Gestão</option><option value="sugerido">Sugerido · conferir no MTE</option></select></div>
+  </div>
+  <label for="fRes">Missão / resumo do papel</label><textarea id="fRes" rows="3"></textarea>
+  <label for="fAtr">Atribuições <span class="ajuda">(uma por linha)</span></label><textarea id="fAtr" rows="7"></textarea>
+  <label for="fSis">No Verbo Gestão <span class="ajuda">(telas e rotinas que usa, uma por linha)</span></label><textarea id="fSis" rows="3"></textarea>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:600;color:var(--ink)"><input type="checkbox" id="fConf" style="width:20px;height:20px"> Marcar como “a confirmar”</label>
+ </div>
+ <div class="edr">
+  <button class="bt" id="eSobe" title="Mover para a esquerda">← Antes</button>
+  <button class="bt" id="eDesce" title="Mover para a direita">Depois →</button>
+  <button class="bt pri" id="eFilho">+ Subordinado</button>
+  <button class="bt perigo" id="eDel">Excluir</button>
+ </div>
+</aside>
+<div class="modal" id="mod"><div><h2 id="modT"></h2><p id="modP"></p><div class="acoes"><button class="bt" id="modN">Cancelar</button><button class="bt pri" id="modS">Confirmar</button></div></div></div>
+<div class="aviso" id="aviso" role="status"></div>
+<script>
+{
+const IMG={cab:'../gestao/doc-cabecalho.jpg',cabP:'../gestao/doc-cabecalho-paisagem.jpg',logo:'../gestao/doc-logo.png'};
+const SB='https://qxuwokglibazfgwuhbah.supabase.co',SBK='sb_publishable_16Vb2lYj-aWyKaGVq7nh1g_LRkSCFAr';
+let CHAVE='';try{CHAVE=(location.hash.match(/[#&]?k=([\w-]+)/)||[])[1]||localStorage.getItem('vg-estrutura-k')||'';if(CHAVE)localStorage.setItem('vg-estrutura-k',CHAVE)}catch(_){}
+async function rpc(fn,args){const r=await fetch(`${SB}/rest/v1/rpc/${fn}`,{method:'POST',headers:{apikey:SBK,Authorization:'Bearer '+SBK,'Content-Type':'application/json'},body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw Object.assign(new Error((j&&(j.message||j.hint))||'Falha de comunicação'),{code:j&&j.code});return j}
+async function dataUrl(u){const b=await (await fetch(u)).blob();return await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(b)})}
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TIPO={diretoria:'Presidência / Diretoria',area:'Gerência / Área',cargo:'Cargo'};
+let db=true,podeEditar=true,nos={},pool=[],selId=null,zoom=1,fechados=new Set(),desfazer=[],carregado=false;
+const timers={},filaSalvar={};
+const aviso=(t,ms=3500)=>{const a=$('aviso');a.textContent=t;a.classList.add('on');clearTimeout(a._t);a._t=setTimeout(()=>a.classList.remove('on'),ms)};
+const status=t=>$('status').textContent=/^(Tudo salvo|Salvando…|Carregando…)$/.test(t)?'':t;
+const filhos=id=>Object.entries(nos).filter(([,n])=>(n.pai||'')===id).sort((a,b)=>(a[1].ordem??0)-(b[1].ordem??0)).map(([k])=>k);
+const desc=id=>{const r=[];const v=i=>filhos(i).forEach(f=>{r.push(f);v(f)});v(id);return r};
+const linhas=t=>String(t||'').split('\n').map(s=>s.trim()).filter(Boolean);
+const clone=o=>JSON.parse(JSON.stringify(o));
+function ordemLista(){const out=[];const v=(id,nv,pre)=>filhos(id).forEach((f,i)=>{const num=pre?pre+'.'+(i+1):String(i+1);out.push({id:f,n:nos[f],nivel:nv,num});v(f,nv+1,num)});v('',1,'');return out}
+// ---------- persistência ----------
+function marcar(){desfazer.push({nos:clone(nos),pool:clone(pool)});if(desfazer.length>40)desfazer.shift()}
+function salvarNo(id){if(!db||!podeEditar)return;clearTimeout(timers[id]);timers[id]=setTimeout(()=>gravar(id),600)}
+async function gravar(id){
+ if(filaSalvar[id]){filaSalvar[id].again=true;return}
+ filaSalvar[id]={again:false};status('Salvando…');
+ try{const n=nos[id];await rpc('org_salvar',{p_chave:CHAVE,p_id:id,p_dados:n?clone(n):null,p_por:null});status('Tudo salvo')}
+ catch(e){status('Não foi possível salvar');aviso('Não foi possível salvar agora. Verifique a internet e tente de novo.')}
+ const again=filaSalvar[id].again;delete filaSalvar[id];if(again)gravar(id)}
+let tPool,ultPool=0;function salvarPool(){if(!db||!podeEditar)return;ultPool=Date.now();clearTimeout(tPool);tPool=setTimeout(async()=>{try{await rpc('org_pool',{p_chave:CHAVE,p_pessoas:clone(pool)})}catch(e){aviso('Não foi possível salvar a lista de pessoas.')}},600)}
+function aplicarDiff(antes,depois){const ids=new Set([...Object.keys(antes),...Object.keys(depois)]);ids.forEach(i=>{if(JSON.stringify(antes[i])!==JSON.stringify(depois[i]))salvarNo(i)})}
+// ---------- organograma ----------
+function cardHTML(id){const n=nos[id],ps=n.pessoas||[],fs=filhos(id),tot=ps.length;
+ const lista=ps.length?ps.slice(0,4).map(p=>`<div>${esc(p)}</div>`).join('')+(ps.length>4?`<div class="vaz">+ ${ps.length-4} pessoa(s)</div>`:''):'<div class="vaz">Sem ocupante</div>';
+ return `<div class="no ${esc(n.tipo||'cargo')}${id===selId?' sel':''}" tabindex="0" draggable="true" data-id="${esc(id)}">
+ <div class="tp">${esc(TIPO[n.tipo]||'Cargo')}</div>${tot>1?`<span class="cnt">${tot}</span>`:''}<h3>${esc(n.nome)}</h3><div class="ps">${lista}</div>
+ <div class="rod">${n.cbo?`<span>CBO ${esc(n.cbo)}</span>`:''}${n.confirmar?'<span class="tag">a confirmar</span>':''}</div>
+ ${fs.length?`<button class="tog" data-tog="${esc(id)}" aria-label="${fechados.has(id)?'Expandir':'Recolher'}">${fechados.has(id)?'+':'−'}</button>`:''}</div>`}
+function ramo(id){const fs=filhos(id);return `<li>${cardHTML(id)}${fs.length&&!fechados.has(id)?`<ul>${fs.map(ramo).join('')}</ul>`:''}</li>`}
+function desenharOrg(){const w=$('arvoreWrap');const raiz=filhos('');
+ if(!raiz.length){w.innerHTML=`<div class="vazio">${carregado?'Nenhuma caixa ainda. Use “+ Nova caixa no topo”.':'Carregando a estrutura…'}</div>`;return}
+ w.innerHTML=`<ul class="tree" id="arvore">${raiz.map(ramo).join('')}</ul>`;w.style.transform=`scale(${zoom})`;buscar()}
+function desenharPool(){$('pool').innerHTML=pool.length?pool.map((p,i)=>`<div class="chip" draggable="true" data-pi="${i}">${esc(p.nome)}<small>${esc(p.cargo||'')}</small></div>`).join(''):'<p>Todas as pessoas estão alocadas.</p>'}
+function buscar(){const q=$('busca').value.trim().toLowerCase();document.querySelectorAll('.no').forEach(el=>{const n=nos[el.dataset.id];const hit=q&&[n.nome,...(n.pessoas||[])].join(' ').toLowerCase().includes(q);el.classList.toggle('achou',!!hit)});
+ if(q){const f=document.querySelector('.no.achou');if(f)f.scrollIntoView({block:'center',inline:'center',behavior:'smooth'})}}
+// ---------- descritivo ----------
+function desenharDoc(){const L=ordemLista();
+ $('doc').innerHTML=`<div class="cap"><img src="${IMG.logo}" alt="" style="height:34px;background:#02654D;padding:6px 10px;border-radius:8px"><div><h2>Descritivo de cargos e atribuições</h2><div class="meta">${L.length} áreas e cargos · CBO conforme a Classificação Brasileira de Ocupações (MTE)</div></div></div>`+
+ (L.length?L.map(({id,n,nivel,num})=>{const pai=nos[n.pai];return `<div class="sec t-${esc(n.tipo||'cargo')}" style="margin-left:${Math.min(nivel-1,4)*14}px">
+ <h3><span class="num">${num}</span>${esc(n.nome)}${n.confirmar?' <span class="tag">a confirmar</span>':''}<button class="ed" data-ed="${esc(id)}">Editar</button></h3>
+ <div class="meta">${[pai?'Responde a: '+esc(pai.nome):'',n.cbo?'CBO '+esc(n.cbo)+(n.cboFonte==='sugerido'?' (sugerido)':''):''].filter(Boolean).join(' · ')}</div>
+ ${n.resumo?`<p>${esc(n.resumo)}</p>`:''}
+ ${(n.atrib||[]).length?`<h4>Atribuições</h4><ul>${n.atrib.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:''}
+ ${(n.sistema||[]).length?`<h4>No Verbo Gestão</h4><ul>${n.sistema.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:''}</div>`}).join(''):'<div class="vazio">Nada para mostrar ainda.</div>')}
+function tudo(){desenharOrg();desenharPool();if(!$('vDoc').hidden)desenharDoc();if(selId&&!nos[selId])fecharEd();else if(selId)opcoesPai()}
+// ---------- editor ----------
+function opcoesPai(){const n=nos[selId];if(!n)return;const proib=new Set([selId,...desc(selId)]);
+ $('fPai').innerHTML='<option value="">(topo)</option>'+ordemLista().filter(x=>!proib.has(x.id)).map(x=>`<option value="${esc(x.id)}">${'· '.repeat(x.nivel-1)}${esc(x.n.nome)}</option>`).join('');$('fPai').value=n.pai||''}
+function abrirEd(id){selId=id;const n=nos[id];$('edT').textContent=n.nome||'Editar';$('fNome').value=n.nome||'';$('fTipo').value=n.tipo||'cargo';$('fPes').value=(n.pessoas||[]).join('\n');
+ $('fCbo').value=n.cbo||'';$('fCboF').value=n.cboFonte||'';$('fRes').value=n.resumo||'';$('fAtr').value=(n.atrib||[]).join('\n');$('fSis').value=(n.sistema||[]).join('\n');$('fConf').checked=!!n.confirmar;
+ opcoesPai();$('ed').classList.add('aberto');desenharOrg();setTimeout(()=>$('fNome').focus(),50)}
+function fecharEd(){$('ed').classList.remove('aberto');selId=null;desenharOrg()}
+let ultMarca=0;function campo(){if(!selId)return;const n=nos[selId];if(Date.now()-ultMarca>4000)marcar();ultMarca=Date.now();
+ n.nome=$('fNome').value;n.tipo=$('fTipo').value;n.pessoas=linhas($('fPes').value);n.cbo=$('fCbo').value.trim();n.cboFonte=$('fCboF').value;n.resumo=$('fRes').value.trim();n.atrib=linhas($('fAtr').value);n.sistema=linhas($('fSis').value);n.confirmar=$('fConf').checked;
+ $('edT').textContent=n.nome||'Editar';salvarNo(selId);desenharOrg();if(!$('vDoc').hidden)desenharDoc()}
+['fNome','fTipo','fPes','fCbo','fCboF','fRes','fAtr','fSis','fConf'].forEach(i=>$(i).addEventListener(i==='fTipo'||i==='fCboF'||i==='fConf'?'change':'input',campo));
+function reordenar(pai){filhos(pai).forEach((f,i)=>{if(nos[f].ordem!==i){nos[f].ordem=i;salvarNo(f)}})}
+function mover(id,novoPai,pos){const n=nos[id];const velho=n.pai||'';const irm=filhos(novoPai).filter(x=>x!==id);if(pos==null||pos>irm.length)pos=irm.length;irm.splice(pos,0,id);
+ n.pai=novoPai;irm.forEach((f,i)=>{nos[f].ordem=i;salvarNo(f)});if(velho!==novoPai)reordenar(velho);salvarNo(id)}
+$('fPai').onchange=()=>{if(!selId)return;marcar();mover(selId,$('fPai').value,null);tudo()};
+$('eSobe').onclick=()=>{if(!selId)return;const n=nos[selId];const irm=filhos(n.pai||'');const i=irm.indexOf(selId);if(i>0){marcar();mover(selId,n.pai||'',i-1);tudo()}};
+$('eDesce').onclick=()=>{if(!selId)return;const n=nos[selId];const irm=filhos(n.pai||'');const i=irm.indexOf(selId);if(i<irm.length-1){marcar();mover(selId,n.pai||'',i+1);tudo()}};
+function novoId(){return 'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function criar(pai){marcar();const id=novoId();nos[id]={nome:'Novo cargo',tipo:pai?'cargo':'diretoria',pai,ordem:filhos(pai).length,pessoas:[],cbo:'',cboFonte:'',resumo:'',atrib:[],sistema:[],confirmar:true};fechados.delete(pai);salvarNo(id);tudo();abrirEd(id);$('fNome').select()}
+$('eFilho').onclick=()=>selId&&criar(selId);
+$('bNovaRaiz').onclick=()=>criar('');
+$('eDel').onclick=()=>{if(!selId)return;const d=desc(selId);confirmar('Excluir esta caixa?',`“${nos[selId].nome}”${d.length?` e as ${d.length} caixa(s) abaixo dela`:''} serão excluídas. Os ocupantes voltam para “Pessoas a alocar”. Você pode desfazer logo em seguida.`,()=>{
+ marcar();const ids=[selId,...d];const pai=nos[selId].pai||'';ids.forEach(i=>{(nos[i].pessoas||[]).forEach(p=>{if(!/^(a definir|posição)/i.test(p))pool.push({nome:p,cargo:nos[i].nome})});delete nos[i];salvarNo(i)});reordenar(pai);salvarPool();fecharEd();tudo()})};
+$('edX').onclick=fecharEd;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('mod').classList.contains('on'))$('mod').classList.remove('on');else if(selId)fecharEd()}});
+function confirmar(t,p,ok){$('modT').textContent=t;$('modP').textContent=p;$('mod').classList.add('on');$('modS').onclick=()=>{$('mod').classList.remove('on');ok()};$('modN').onclick=()=>$('mod').classList.remove('on');$('modS').focus()}
+$('bDesf').onclick=()=>{const s=desfazer.pop();if(!s)return aviso('Nada para desfazer.');const antes=nos;nos=s.nos;const pAntes=JSON.stringify(pool);pool=s.pool;aplicarDiff(antes,nos);if(pAntes!==JSON.stringify(pool))salvarPool();if(selId&&nos[selId])abrirEd(selId);else fecharEd();tudo();aviso('Alteração desfeita.')};
+// ---------- interações no organograma ----------
+const tela=$('tela');
+tela.addEventListener('click',e=>{const t=e.target.closest('[data-tog]');if(t){const id=t.dataset.tog;fechados.has(id)?fechados.delete(id):fechados.add(id);desenharOrg();return}const c=e.target.closest('.no');if(c)abrirEd(c.dataset.id)});
+tela.addEventListener('keydown',e=>{const c=e.target.closest('.no');if(c&&(e.key==='Enter'||e.key===' ')){e.preventDefault();abrirEd(c.dataset.id)}});
+let arr=null;
+document.addEventListener('dragstart',e=>{const c=e.target.closest('.no,.chip');if(!c)return;arr=c.dataset.id?{no:c.dataset.id}:{p:+c.dataset.pi};e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain','x')}catch(_){}});
+document.addEventListener('dragover',e=>{const c=e.target.closest('.no');if(!c||!arr)return;if(arr.no&&(arr.no===c.dataset.id||desc(arr.no).includes(c.dataset.id)))return;e.preventDefault();document.querySelectorAll('.alvo').forEach(x=>x!==c&&x.classList.remove('alvo'));c.classList.add('alvo')});
+document.addEventListener('dragleave',e=>{const c=e.target.closest('.no');if(c&&!c.contains(e.relatedTarget))c.classList.remove('alvo')});
+document.addEventListener('drop',e=>{const c=e.target.closest('.no');document.querySelectorAll('.alvo').forEach(x=>x.classList.remove('alvo'));if(!c||!arr)return;e.preventDefault();const alvo=c.dataset.id;
+ if(arr.no){if(arr.no===alvo||desc(arr.no).includes(alvo))return;marcar();mover(arr.no,alvo,null);fechados.delete(alvo);aviso(`“${nos[arr.no].nome}” agora responde a “${nos[alvo].nome}”.`)}
+ else if(arr.p!=null&&pool[arr.p]){marcar();const p=pool.splice(arr.p,1)[0];const n=nos[alvo];n.pessoas=(n.pessoas||[]).filter(x=>!/^a definir$/i.test(x));n.pessoas.push(p.nome);salvarNo(alvo);salvarPool();aviso(`${p.nome} alocado(a) em “${n.nome}”.`)}
+ arr=null;tudo()});
+document.addEventListener('dragend',()=>{arr=null;document.querySelectorAll('.alvo').forEach(x=>x.classList.remove('alvo'))});
+$('busca').addEventListener('input',buscar);
+const setZoom=z=>{zoom=Math.max(.35,Math.min(1.6,z));$('arvoreWrap').style.transform=`scale(${zoom})`};
+$('zMais').onclick=()=>setZoom(zoom+.1);$('zMenos').onclick=()=>setZoom(zoom-.1);
+$('zAjus').onclick=()=>{const a=$('arvore');if(!a)return;setZoom(Math.min(1,(tela.clientWidth-20)/(a.scrollWidth+48)))};
+function enquadrar(){const a=$('arvore');if(!a)return;setZoom(Math.max(.55,Math.min(1,(tela.clientWidth-20)/(a.scrollWidth+48))));tela.scrollLeft=Math.max(0,(a.scrollWidth*zoom-tela.clientWidth)/2);tela.scrollTop=0}
+$('bRec').onclick=()=>{ordemLista().forEach(x=>{if(x.nivel>=3&&filhos(x.id).length)fechados.add(x.id)});desenharOrg()};
+$('bExp').onclick=()=>{fechados.clear();desenharOrg()};
+$('doc').addEventListener('click',e=>{const b=e.target.closest('[data-ed]');if(b)abrirEd(b.dataset.ed)});
+function aba(d){$('tOrg').setAttribute('aria-selected',!d);$('tDoc').setAttribute('aria-selected',d);$('vOrg').hidden=d;$('vDoc').hidden=!d;if(d)desenharDoc()}
+$('tOrg').onclick=()=>aba(false);$('tDoc').onclick=()=>aba(true);
+// ---------- exportações ----------
+const libs={};function lib(u){return libs[u]||(libs[u]=new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=()=>{delete libs[u];no(new Error('Não foi possível carregar '+u))};document.head.appendChild(s)}))}
+const L_H2C='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',L_PDF='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',L_XLS='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',L_DOCX='https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.iife.js';
+async function baixar(nome,blob){const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);aviso('Arquivo pronto: '+nome)}
+async function imagemOrg(){await lib(L_H2C);const a=$('arvore');if(!a)throw new Error('Organograma vazio');const w=$('arvoreWrap'),z=zoom;w.style.transform='scale(1)';w.classList.add('cap-out');document.querySelectorAll('.no.sel,.no.achou').forEach(x=>x.classList.remove('sel','achou'));
+ try{const cv=await html2canvas(a,{scale:2,backgroundColor:'#ffffff',width:a.scrollWidth,height:a.scrollHeight,windowWidth:a.scrollWidth+100});return cv}finally{w.style.transform=`scale(${z})`;w.classList.remove('cap-out');desenharOrg()}}
+const dataHoje=()=>{const d=new Date();return d.toLocaleDateString('pt-BR')};
+const nomeArq=ext=>`Estrutura organizacional Verbo ${new Date().toLocaleDateString('pt-BR').replace(/\//g,'-')}.${ext}`;
+async function exportar(btn,fn){const t=btn.textContent;btn.disabled=true;btn.textContent='Gerando…';try{await fn()}catch(e){aviso(e.message||'Falha ao gerar o arquivo.')}finally{btn.disabled=false;btn.textContent=t}}
+function linhasPlanilha(){return ordemLista().map(({n,num,nivel})=>[num,nivel,n.nome,TIPO[n.tipo]||'',nos[n.pai]?.nome||'',n.cbo||'',n.cboFonte==='sistema'?'Cadastro Verbo Gestão':n.cboFonte==='sugerido'?'Sugerido (conferir no MTE)':'',n.resumo||'',(n.atrib||[]).map(a=>'• '+a).join('\n'),(n.sistema||[]).map(a=>'• '+a).join('\n'),n.confirmar?'A confirmar':'Validado'])}
+$('bExcel').onclick=e=>exportar(e.currentTarget,async()=>{await lib(L_XLS);const wb=XLSX.utils.book_new();
+ const cab=['Nº','Nível','Área / cargo','Tipo','Responde a','CBO','Origem do CBO','Missão','Atribuições','No Verbo Gestão','Situação'];
+ const ws=XLSX.utils.aoa_to_sheet([['Estrutura organizacional · Verbo Logística'],['Emitido em '+dataHoje()],[],cab,...linhasPlanilha()]);
+ ws['!cols']=[6,6,34,20,30,10,22,60,80,44,12].map(w=>({wch:w}));ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:5}}];ws['!autofilter']={ref:`A4:K${4+ordemLista().length}`};
+ XLSX.utils.book_append_sheet(wb,ws,'Quadro de cargos');
+ const pes=[];ordemLista().forEach(({n})=>(n.pessoas||[]).forEach(p=>{if(!/^(a definir|posição|conduzido|escritório)/i.test(p))pes.push([p,n.nome,nos[n.pai]?.nome||'',n.cbo||''])}));
+ pool.forEach(p=>pes.push([p.nome,'(a alocar) '+(p.cargo||''),'','']));pes.sort((a,b)=>a[0].localeCompare(b[0],'pt-BR'));
+ const w2=XLSX.utils.aoa_to_sheet([['Colaborador','Cargo / posição','Responde a','CBO'],...pes]);w2['!cols']=[40,40,34,10].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,w2,'Pessoas');
+ const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});await baixar(nomeArq('xlsx'),new Blob([buf]))});
+function b64(u){const s=atob(u.split(',')[1]);const a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a}
+$('bWord').onclick=e=>exportar(e.currentTarget,async()=>{const cv=await imagemOrg();const CABD=await dataUrl(IMG.cab),CABP=await dataUrl(IMG.cabP),LOGOD=await dataUrl(IMG.logo);await lib(L_DOCX);const D=window.docx;
+ const {Document,Packer,Paragraph,TextRun,ImageRun,Header,Footer,AlignmentType,PageOrientation,LevelFormat,BorderStyle,PageNumber}=D;
+ const F='Arial',VERDE='02654D',OURO='DDA936',ESC='252E35',CZ='5A6A77';
+ const cab=(pais)=>new Header({children:[new Paragraph({children:[new ImageRun({type:'jpg',data:pais?b64(CABP):b64(CABD),transformation:{width:pais?1123:794,height:116},floating:{horizontalPosition:{relative:'page',offset:0},verticalPosition:{relative:'page',offset:0},behindDocument:true,zIndex:1}}),new ImageRun({type:'png',data:b64(LOGOD),transformation:{width:204,height:56},floating:{horizontalPosition:{relative:'page',offset:pais?504000:720000},verticalPosition:{relative:'page',offset:286200},zIndex:2}})]})]});
+ const rod=()=>new Footer({children:[new Paragraph({alignment:AlignmentType.RIGHT,children:[new TextRun({text:'Estrutura organizacional · Verbo Logística · página ',font:F,size:16,color:CZ}),new TextRun({children:[PageNumber.CURRENT],font:F,size:16,color:CZ})]})]});
+ const t=(text,o={})=>new TextRun({text,font:F,size:o.size||20,bold:o.bold,color:o.color||ESC,italics:o.it});
+ const mx=1000,my=1000;const lw=16840-2*mx,lh=11900-2*my-1700;let w=cv.width,h=cv.height;const maxW=lw/15,maxH=lh/15;const k=Math.min(maxW/w,maxH/h);
+ const orgImg=new ImageRun({type:'png',data:b64(cv.toDataURL('image/png')),transformation:{width:Math.round(w*k),height:Math.round(h*k)}});
+ const corpo=[new Paragraph({spacing:{after:80},children:[t('Descritivo de cargos e atribuições',{size:32,bold:true})]}),new Paragraph({spacing:{after:240},border:{bottom:{style:BorderStyle.SINGLE,size:12,color:OURO,space:4}},children:[t('Emitido em '+dataHoje()+' · CBO conforme a Classificação Brasileira de Ocupações (MTE). Itens marcados “a confirmar” aguardam validação.',{size:17,color:CZ})]})];
+ ordemLista().forEach(({n,num,nivel})=>{const pai=nos[n.pai];
+  corpo.push(new Paragraph({keepNext:true,spacing:{before:nivel<3?280:200,after:40},children:[t(num+'  ',{bold:true,color:OURO,size:nivel<3?24:21}),t(n.nome,{bold:true,size:nivel<3?24:21,color:n.tipo==='diretoria'?'0C1D18':n.tipo==='area'?VERDE:ESC}),...(n.confirmar?[t('   (a confirmar)',{size:16,color:'7A5C12',it:true})]:[])]}));
+  corpo.push(new Paragraph({keepNext:true,spacing:{after:80},children:[t([pai?'Responde a: '+pai.nome:'',n.cbo?'CBO '+n.cbo+(n.cboFonte==='sugerido'?' (sugerido)':''):''].filter(Boolean).join('  ·  '),{size:17,color:CZ})]}));
+  if(n.resumo)corpo.push(new Paragraph({spacing:{after:80},alignment:AlignmentType.JUSTIFIED,children:[t(n.resumo)]}));
+  if((n.atrib||[]).length){corpo.push(new Paragraph({keepNext:true,spacing:{before:60,after:20},children:[t('Atribuições',{bold:true,size:18,color:VERDE})]}));n.atrib.forEach(a=>corpo.push(new Paragraph({numbering:{reference:'bul',level:0},spacing:{after:30},children:[t(a)]})))}
+  if((n.sistema||[]).length){corpo.push(new Paragraph({keepNext:true,spacing:{before:60,after:20},children:[t('No Verbo Gestão',{bold:true,size:18,color:VERDE})]}));n.sistema.forEach(a=>corpo.push(new Paragraph({numbering:{reference:'bul',level:0},spacing:{after:30},children:[t(a,{color:CZ})]})))}
+ });
+ const doc=new Document({creator:'Verbo Logística',title:'Estrutura organizacional',numbering:{config:[{reference:'bul',levels:[{level:0,format:LevelFormat.BULLET,text:'■',alignment:AlignmentType.LEFT,style:{paragraph:{indent:{left:420,hanging:260}},run:{color:OURO,size:12}}}]}]},
+  sections:[{properties:{page:{size:{width:11900,height:16840,orientation:PageOrientation.LANDSCAPE},margin:{top:1900,bottom:my,left:mx,right:mx}}},headers:{default:cab(true)},footers:{default:rod()},children:[
+   new Paragraph({spacing:{after:60},children:[t('Organograma · Verbo Logística',{size:30,bold:true})]}),new Paragraph({spacing:{after:160},children:[t('Emitido em '+dataHoje(),{size:17,color:CZ})]}),new Paragraph({alignment:AlignmentType.CENTER,children:[orgImg]})]},
+  {properties:{page:{size:{width:11900,height:16840},margin:{top:2100,bottom:my,left:1100,right:1100}}},headers:{default:cab(false)},footers:{default:rod()},children:corpo}]});
+ await baixar(nomeArq('docx'),await Packer.toBlob(doc))});
+$('bPdf').onclick=e=>exportar(e.currentTarget,async()=>{const cv=await imagemOrg();await lib(L_PDF);const {jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'mm',format:'a4',orientation:'landscape'});
+ const CABD=await dataUrl(IMG.cab),CABP=await dataUrl(IMG.cabP),LOGOD=await dataUrl(IMG.logo);const cabecalho=(W)=>{pdf.addImage(W>250?CABP:CABD,'JPEG',0,0,W,30.7);pdf.addImage(LOGOD,'PNG',W>250?14:18,7.95,53.9,14.8)};
+ cabecalho(297);pdf.setFont('helvetica','bold');pdf.setFontSize(16);pdf.setTextColor(12,29,24);pdf.text('Organograma · Verbo Logística',14,44);pdf.setFont('helvetica','normal');pdf.setFontSize(9);pdf.setTextColor(90,106,119);pdf.text('Emitido em '+dataHoje(),14,50);
+ const mw=269,mh=210-56-14;const k=Math.min(mw/cv.width,mh/cv.height);const iw=cv.width*k,ih=cv.height*k;pdf.addImage(cv.toDataURL('image/png'),'PNG',14+(mw-iw)/2,56,iw,ih);
+ pdf.addPage('a4','portrait');const W=210,ML=18,MR=192,TOP=44,BASE=282;let y;const novaPag=()=>{cabecalho(W);y=TOP};let primeira=true;
+ const precisa=hgt=>{if(y+hgt>BASE){pdf.addPage('a4','portrait');novaPag()}};
+ novaPag();pdf.setFont('helvetica','bold');pdf.setFontSize(15);pdf.setTextColor(12,29,24);pdf.text('Descritivo de cargos e atribuições',ML,y);y+=6;pdf.setDrawColor(221,169,54);pdf.setLineWidth(.8);pdf.line(ML,y,MR,y);y+=7;
+ const txt=(s,sz,cor,b,ind=0,lh=1.35)=>{pdf.setFont('helvetica',b?'bold':'normal');pdf.setFontSize(sz);pdf.setTextColor(...cor);const ls=pdf.splitTextToSize(s,MR-ML-ind);ls.forEach(l=>{precisa(sz*.36*lh);pdf.text(l,ML+ind,y);y+=sz*.36*lh})};
+ ordemLista().forEach(({n,num,nivel})=>{const pai=nos[n.pai];precisa(24);y+=nivel<3?3:1.5;
+  pdf.setFont('helvetica','bold');pdf.setFontSize(nivel<3?12:11);pdf.setTextColor(221,169,54);pdf.text(num,ML,y);pdf.setTextColor(...(n.tipo==='diretoria'?[12,29,24]:n.tipo==='area'?[2,101,77]:[37,46,53]));const tt=pdf.splitTextToSize(n.nome+(n.confirmar?'  (a confirmar)':''),MR-ML-14);pdf.text(tt,ML+14,y);y+=tt.length*5;
+  txt([pai?'Responde a: '+pai.nome:'',n.cbo?'CBO '+n.cbo+(n.cboFonte==='sugerido'?' (sugerido)':''):''].filter(Boolean).join('  ·  '),8.5,[90,106,119],false,14);y+=1;
+  if(n.resumo){txt(n.resumo,9.5,[37,46,53],false,14);y+=1}
+  if((n.atrib||[]).length){txt('Atribuições',9,[2,101,77],true,14);n.atrib.forEach(a=>txt('•  '+a,9.5,[37,46,53],false,17))}
+  if((n.sistema||[]).length){txt('No Verbo Gestão',9,[2,101,77],true,14);n.sistema.forEach(a=>txt('•  '+a,9,[90,106,119],false,17))}
+  y+=2});
+ const np=pdf.getNumberOfPages();for(let i=1;i<=np;i++){pdf.setPage(i);const w=i===1?297:210,h=i===1?210:297;pdf.setFont('helvetica','normal');pdf.setFontSize(8);pdf.setTextColor(90,106,119);pdf.text(`Estrutura organizacional · Verbo Logística · página ${i} de ${np}`,w-14,h-8,{align:'right'})}
+ await baixar(nomeArq('pdf'),pdf.output('blob'))});
+// ---------- início ----------
+let tmo=setTimeout(()=>{if(!carregado){status('Sem conexão com os dados');$('msg')&&( $('msg').textContent='Não foi possível carregar a estrutura agora. Verifique a conexão e abra de novo.')}},10000);
+async function ler(prim){if(!CHAVE){clearTimeout(tmo);$('arvoreWrap').innerHTML='<div class="vazio">Abra pelo link completo que você recebeu (ele contém a chave de acesso).</div>';return}
+ try{const d=await rpc('org_ler',{p_chave:CHAVE});const novo={};Object.entries(d.nos||{}).forEach(([k,v])=>{const c=clone(v);delete c._v;novo[k]=c});
+  Object.keys(timers).forEach(i=>{if(nos[i])novo[i]=nos[i]});Object.keys(filaSalvar).forEach(i=>{if(nos[i])novo[i]=nos[i]});
+  const mud=JSON.stringify(novo)!==JSON.stringify(nos)||JSON.stringify(d.pool||[])!==JSON.stringify(pool);
+  nos=novo;if(!tPoolPend())pool=clone(d.pool||[]);const p1=!carregado;carregado=true;clearTimeout(tmo);status('Tudo salvo');
+  if(mud||p1){desenharOrg();desenharPool();if(!$('vDoc').hidden)desenharDoc();if(selId&&!nos[selId])fecharEd();else if(selId)opcoesPai()}
+  if(p1)requestAnimationFrame(enquadrar)}
+ catch(e){clearTimeout(tmo);if(/inválido/i.test(e.message||'')){$('arvoreWrap').innerHTML='<div class="vazio">Link inválido. Peça o link atualizado para quem administra a estrutura.</div>';try{localStorage.removeItem('vg-estrutura-k')}catch(_){}}else status('Sem conexão com os dados')}}
+function tPoolPend(){return Date.now()-ultPool<4000}
+ler(true);
+setInterval(()=>{if(document.hidden||$('ed').classList.contains('aberto')||Object.keys(filaSalvar).length)return;ler(false)},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('ed').classList.contains('aberto'))ler(false)});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+desenharPool();
+}
+</script>
+</body>
+</html>
