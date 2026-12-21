@@ -322,7 +322,7 @@ rota('/rh/recrutamento/vaga/:id', async (tela, id) => {
       <div class="acoes"><a class="btn" href="#/rh/vagas/ver/${v.id}">Requisição e aprovações</a>${rh ? '<button class="btn" id="ed-vaga">Editar</button><button class="btn prim" id="add-cand">+ Candidato</button>' : ''}</div></div>
     <div class="cartao alerta-obs"><b>Quem decide:</b> o RH faz a triagem e a entrevista do RH. A entrevista com o <b>gestor</b> (por padrão quem pediu a vaga, ${esc(U[v.solicitante_id]?.nome || '—')}) é registrada por ele: “Aprovar” leva o candidato a <b>Aprovado</b>. O RH confere documentos e requisitos legais e clica em <b>Contratar</b>, que já abre a admissão.</div>
     ${v.requisitos ? `<div class="cartao"><b>Requisitos:</b> <span style="white-space:pre-line">${esc(v.requisitos)}</span></div>` : ''}
-    ${porEtapa.length ? porEtapa.map(([k, l]) => `<div class="cartao"><h2>${ETAPAS_SEL[k]} (${l.length})</h2><ul class="lista-simples sel-lista">${l.map(card).join('')}</ul></div>`).join('') : '<div class="cartao vazio">Nenhum candidato nesta vaga ainda.</div>'}
+    ${porEtapa.length ? porEtapa.map(([k, l]) => `<div class="cartao"><h2 style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${ETAPAS_SEL[k]} (${l.length})${rh && k === 'aprovado' && l.length > 1 ? `<button class="btn peq ok" id="contratar-todos" style="margin-left:auto">Contratar todos os aprovados (${l.length})</button>` : ''}</h2><ul class="lista-simples sel-lista">${l.map(card).join('')}</ul></div>`).join('') : '<div class="cartao vazio">Nenhum candidato nesta vaga ainda.</div>'}
     ${avisoLei('recrutamento')}`;
   $$('.anx-cand', tela).forEach(async el => { el.innerHTML = await htmlAnexos('candidato', el.dataset.id).catch(() => ''); });
   $('#ed-vaga')?.addEventListener('click', () => formVaga(v, cgs, ss));
@@ -360,6 +360,16 @@ rota('/rh/recrutamento/vaga/:id', async (tela, id) => {
   $$('[data-avulsa]', tela).forEach(b => (b.onclick = () => agendar(vcs.find(y => y.id === b.dataset.avulsa), true)));
   $$('[data-avaliar]', tela).forEach(b => (b.onclick = async () => { const a = avs.find(y => y.id === b.dataset.avaliar), x = vcs.find(y => y.id === a.vaga_candidato_id);
     if (await formAvaliar(a, x?.cand?.nome || '')) navegar(); }));
+  // contratar todos os aprovados de uma vez: uma ficha e um processo de admissão para cada um
+  $('#contratar-todos')?.addEventListener('click', async e => { const btn = e.currentTarget;
+    const aprov = vcs.filter(x => x.etapa === 'aprovado'), contratados = vcs.filter(x => x.etapa === 'contratado').length, restam = Math.max(0, (Number(v.quantidade) || 1) - contratados);
+    if (aprov.length > restam) return aviso(`A vaga tem ${restam} posição(ões) restante(s) e há ${aprov.length} aprovados. Contrate individualmente os escolhidos ou ajuste a quantidade da vaga.`, true);
+    if (!await confirmar(`Contratar os ${aprov.length} aprovados (${aprov.map(x => x.cand?.nome || '').join(', ')})? O sistema cria a ficha de cada um e abre um processo de admissão para cada colaborador.`, { botao: `Contratar ${aprov.length}` })) return;
+    await ocupado(btn, async () => { let ok = 0; const erros = [];
+      for (const x of aprov) { try { await api.rpc('contratar_candidato', { p_vc: x.id }); ok++; } catch (err) { erros.push(`${x.cand?.nome || 'candidato'}: ${err.message || err}`); } }
+      if (erros.length) aviso(`${ok} contratado(s). Não foi possível contratar: ${erros.join(' · ')}`, true); else aviso(`${ok} contratados: uma admissão aberta para cada um.`);
+      location.hash = '#/rh/admissoes'; });
+  });
   $$('[data-contratar]', tela).forEach(b => b.onclick = async () => {
     if (!await confirmar('Contratar este candidato? O sistema cria o cadastro do colaborador e já abre a admissão.', { botao: 'Contratar' })) return;
     try { const col = await api.rpc('contratar_candidato', { p_vc: b.dataset.contratar }); aviso('Colaborador criado e admissão iniciada.'); location.hash = `#/rh/colaboradores/ver/${col}?aba=admissao`; } catch (err) { falha(err); } });
