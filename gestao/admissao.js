@@ -7,6 +7,8 @@
 Object.assign(ST_VAGA, { aguardando_rh: ['Aguardando RH', 'amarelo'], devolvida: ['Devolvida ao gestor', 'laranja'],
   aguardando_diretoria: ['Aguardando diretoria', 'amarelo'], reprovada: ['Reprovada', 'vermelho'], aberta: ['Aprovada · seleção aberta', 'azul'] });
 const VG_APROV = ['aguardando_rh', 'devolvida', 'aguardando_diretoria', 'reprovada'];
+// vaga que volta ao RH depois de já validada (devolvida pela diretoria ou para ajuste) aparece como "Devolvida ao RH"
+const stVaga = v => v.status === 'aguardando_rh' && v.rh_em ? ['Devolvida ao RH', 'vermelho'] : (ST_VAGA[v.status] || [v.status, '']);
 const VG_EVENTO = { preenchida_regularizacao: 'Preenchida por regularização (admissão feita fora do sistema)', devolvida_ajuste: 'Devolvida ao RH para ajuste', setor_alterado: 'Setor / centro de custo alterado pelo RH', salario_alterado: 'Salário da vaga alterado', requisitada: 'Requisição aberta pelo gestor', reenviada: 'Requisição corrigida e reenviada', validada_rh: 'Validada pelo RH e enviada à diretoria',
   devolvida: 'Devolvida ao gestor para ajuste', devolvida_diretoria: 'Devolvida pela diretoria ao RH', aprovada: 'Aprovada pela diretoria · seleção aberta',
   reprovada: 'Reprovada', validacao_desfeita: 'Validação do RH desfeita (voltou ao RH)', beneficios_ajustados: 'Benefícios e custo ajustados pelo RH', aberta_selecao: 'Vaga aberta', em_selecao: 'Seleção em andamento', preenchida: 'Vaga preenchida', cancelada: 'Vaga cancelada', suspensa: 'Vaga suspensa' };
@@ -47,11 +49,11 @@ rota('/rh/vagas', async tela => {
       <div class="cartao kpi"><div class="n">${cont('devolvida')}</div><div class="r">devolvidas ao gestor</div></div>
       <div class="cartao kpi"><div class="n">${cont('aberta') + cont('em_selecao')}</div><div class="r">em seleção</div></div></div>
     <div class="cartao" id="vg-lista">${vs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Nº</th><th>Cargo</th><th>Setor</th><th>Vagas</th><th>Requisitante</th><th>Aberta em</th><th>Candidatos</th><th>Situação</th></tr></thead><tbody>
-      ${vs.map(v => `<tr class="clicavel" onclick="location.hash='#/rh/vagas/ver/${v.id}'" data-v${fAttr('sit', ST_VAGA[v.status]?.[0])}${fAttr('setor', SS[v.setor_id]?.nome || '—')}${fAttr('data', (v.criado_em || '').slice(0, 10))}${fAttr('busca', [v.numero, CG[v.cargo_id]?.nome, v.cliente].join(' '))}>
+      ${vs.map(v => `<tr class="clicavel" onclick="location.hash='#/rh/vagas/ver/${v.id}'" data-v${fAttr('sit', stVaga(v)[0])}${fAttr('setor', SS[v.setor_id]?.nome || '—')}${fAttr('data', (v.criado_em || '').slice(0, 10))}${fAttr('busca', [v.numero, CG[v.cargo_id]?.nome, v.cliente].join(' '))}>
         <td data-r="Nº" class="nowrap"><b>${esc(v.numero || '')}</b></td><td data-r="Cargo">${esc(CG[v.cargo_id]?.nome || '—')}${v.cliente ? `<div class="muted">${esc(v.cliente)}</div>` : ''}</td>
         <td data-r="Setor">${esc(SS[v.setor_id]?.nome || '—')}</td><td data-r="Vagas">${v.quantidade}</td><td data-r="Requisitante">${esc(v.solic?.nome || '—')}</td>
         <td data-r="Aberta em" class="nowrap">${dataBR((v.criado_em || '').slice(0, 10))}</td><td data-r="Candidatos">${(v.cands || []).length}</td>
-        <td data-r="Situação"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${esc(ST_VAGA[v.status]?.[0] || v.status)}</span>${minhaVez(v) ? ' <span class="tag vermelho">sua vez</span>' : ''}${['aguardando_diretoria', 'aberta', 'em_selecao'].includes(v.status) && !(v.beneficios_itens || []).length && !v.sem_beneficios ? ' <span class="tag amarelo">sem benefícios</span>' : ''}</td></tr>`).join('')}
+        <td data-r="Situação"><span class="tag ${stVaga(v)[1] || ''}">${esc(stVaga(v)[0] || v.status)}</span>${minhaVez(v) ? ' <span class="tag vermelho">sua vez</span>' : ''}${['aguardando_diretoria', 'aberta', 'em_selecao'].includes(v.status) && !(v.beneficios_itens || []).length && !v.sem_beneficios ? ' <span class="tag amarelo">sem benefícios</span>' : ''}</td></tr>`).join('')}
       </tbody></table></div>` : `<div class="vazio">Nenhuma vaga ainda.${podeRequisitar() ? ' Clique em “+ Requisitar vaga”.' : ''}</div>`}</div>
     ${avisoLei('recrutamento')}`;
   filtroLocal(tela, { itens: 'tbody tr[data-v]', antes: '#vg-lista', campos: [{ k: 'sit', rotulo: 'Situação' }, { k: 'setor', rotulo: 'Setor' }], periodo: true, rotuloPeriodo: 'Aberta em' });
@@ -160,7 +162,7 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
   const resumoHtml = veSal && !editandoNaValidacao ? vgHtmlResumo(v, ENC, !!benHtmlOut) : '';
   const L = (k, t) => t ? `<div><div class="muted">${k}</div><b>${esc(t)}</b></div>` : '';
   tela.innerHTML = `<div class="topo"><div><h1>${esc(v.numero || 'Vaga')} · ${esc(cargo?.nome || 'Cargo')}</h1>
-      <p class="sub"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${esc(ST_VAGA[v.status]?.[0] || v.status)}</span> · ${v.quantidade} vaga(s)${setor ? ' · ' + esc(setor.nome) : ''} · requisitada por ${esc(U[v.solicitante_id]?.nome || '—')}</p></div>
+      <p class="sub"><span class="tag ${stVaga(v)[1] || ''}">${esc(stVaga(v)[0] || v.status)}</span> · ${v.quantidade} vaga(s)${setor ? ' · ' + esc(setor.nome) : ''} · requisitada por ${esc(U[v.solicitante_id]?.nome || '—')}</p></div>
       <div class="acoes">${editaRH() && !['reprovada', 'cancelada'].includes(v.status) ? '<button class="btn" id="vg-setor">Alterar setor / centro de custo</button>' : ''}<button class="btn" id="pdf-req">⬇ Requisição (PDF)</button>${aprov && editaRH() ? `<a class="btn prim" href="#/rh/recrutamento/vaga/${v.id}">Seleção de candidatos</a>` : ''}<a class="btn" href="#/rh/vagas">Voltar</a></div></div>
     ${adStepper(passos)}
     ${v.status === 'reprovada' ? `<div class="cartao alerta-obs"><b>Reprovada</b> por ${esc(U[v.reprovada_por]?.nome || '—')} em ${dataBR((v.reprovada_em || '').slice(0, 10))}: ${esc(v.motivo_reprovacao || '')}</div>` : ''}
@@ -316,7 +318,7 @@ rota('/rh/recrutamento/vaga/:id', async (tela, id) => {
       <div class="anx-cand" data-id="${x.candidato_id}"></div>
       ${hist.length ? `<details ${x.etapa !== 'reprovado' && x.etapa !== 'desistiu' ? 'open' : ''}><summary>Histórico (${hist.length})</summary><div class="sel-hist">${hist.map(h => h.h).join('')}</div></details>` : ''}</li>`; };
   tela.innerHTML = `
-    <div class="topo"><div><h1>${esc(v.numero || '')} · ${esc(cargo?.nome || 'Vaga')}</h1><p class="sub"><span class="tag ${ST_VAGA[v.status]?.[1] || ''}">${ST_VAGA[v.status]?.[0] || v.status}</span> · ${v.quantidade} vaga(s) · ${esc(v.motivo || '')}${v.salario_ofertado ? ' · ' + brl(v.salario_ofertado) : ''} · gestor: ${esc(U[v.solicitante_id]?.nome || '—')}</p></div>
+    <div class="topo"><div><h1>${esc(v.numero || '')} · ${esc(cargo?.nome || 'Vaga')}</h1><p class="sub"><span class="tag ${stVaga(v)[1] || ''}">${stVaga(v)[0] || v.status}</span> · ${v.quantidade} vaga(s) · ${esc(v.motivo || '')}${v.salario_ofertado ? ' · ' + brl(v.salario_ofertado) : ''} · gestor: ${esc(U[v.solicitante_id]?.nome || '—')}</p></div>
       <div class="acoes"><a class="btn" href="#/rh/vagas/ver/${v.id}">Requisição e aprovações</a>${rh ? '<button class="btn" id="ed-vaga">Editar</button><button class="btn prim" id="add-cand">+ Candidato</button>' : ''}</div></div>
     <div class="cartao alerta-obs"><b>Quem decide:</b> o RH faz a triagem e a entrevista do RH. A entrevista com o <b>gestor</b> (por padrão quem pediu a vaga, ${esc(U[v.solicitante_id]?.nome || '—')}) é registrada por ele: “Aprovar” leva o candidato a <b>Aprovado</b>. O RH confere documentos e requisitos legais e clica em <b>Contratar</b>, que já abre a admissão.</div>
     ${v.requisitos ? `<div class="cartao"><b>Requisitos:</b> <span style="white-space:pre-line">${esc(v.requisitos)}</span></div>` : ''}
@@ -383,13 +385,13 @@ rota('/rh/entrevistas', async tela => {
 { const orig = ROTAS['/aprovacoes'];
   rota('/aprovacoes', async (tela, ...a) => {
     await orig(tela, ...a);
-    const [vs, dir, cgs] = await Promise.all([api.listar('vagas', 'status=in.(aguardando_rh,aguardando_diretoria,devolvida)&select=id,numero,status,cargo_id,quantidade,solicitante_id,criado_em').catch(() => []),
+    const [vs, dir, cgs] = await Promise.all([api.listar('vagas', 'status=in.(aguardando_rh,aguardando_diretoria,devolvida)&select=id,numero,status,cargo_id,quantidade,solicitante_id,criado_em,rh_em').catch(() => []),
       api.rpc('eh_diretoria_vagas').catch(() => false), cargosL()]);
     const minhas = vs.filter(v => (v.status === 'aguardando_rh' && editaRH()) || (v.status === 'aguardando_diretoria' && dir) || (v.status === 'devolvida' && v.solicitante_id === estado.usuario.id));
     if (!minhas.length) return;
     $$('.cartao.vazio', tela).forEach(x => x.remove());
     $('.topo', tela)?.insertAdjacentHTML('afterend', `<div class="cartao"><h2>Requisições de vaga (${minhas.length})</h2><ul class="lista-simples">${minhas.map(v => `<li><span><b>${esc(v.numero || '')}</b> · ${esc(cgs.find(c => c.id === v.cargo_id)?.nome || '')} · ${v.quantidade} vaga(s)
-      <span class="tag ${ST_VAGA[v.status][1]}">${ST_VAGA[v.status][0]}</span></span><a class="btn peq prim" href="#/rh/vagas/ver/${v.id}">Analisar</a></li>`).join('')}</ul></div>`);
+      <span class="tag ${stVaga(v)[1]}">${stVaga(v)[0]}</span></span><a class="btn peq prim" href="#/rh/vagas/ver/${v.id}">Analisar</a></li>`).join('')}</ul></div>`);
   }); }
 
 // ===================== Admissões =====================
