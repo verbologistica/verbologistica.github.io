@@ -523,7 +523,7 @@ rota('/manut/fechamento/novo', async tela => {
   const doPeriodo = () => { marc.clear(); doF().filter(noPer).forEach(o => marc.add(o.id)); desenhar(); };
   f.ini.value = ini0(f.base.value); f.fim.value = fim0(f.base.value); doPeriodo();
   f.forn.onchange = () => { forn = f.forn.value; f.ini.value = ini0(f.base.value); f.fim.value = fim0(f.base.value); doPeriodo(); };
-  f.base.onchange = f.ini.onchange = f.fim.onchange = f.so.onchange = desenhar;
+  f.base.onchange = f.so.onchange = desenhar; f.ini.onblur = f.fim.onblur = desenhar;   // datas: atualiza ao sair do campo
   $('#mf-per').onclick = doPeriodo; $('#mf-tod').onclick = () => { doF().forEach(o => marc.add(o.id)); desenhar(); }; $('#mf-nen').onclick = () => { marc.clear(); desenhar(); };
   f.onsubmit = async e => { e.preventDefault(); if (!marc.size) return aviso('Marque as OS que o fornecedor cobrou nesta medição.', true);
     if (f.fim.value < f.ini.value) return aviso('O fim do período é anterior ao início.', true);
@@ -619,7 +619,8 @@ async function mfdPainel(host, D, id, ed) {
     inp.onchange = () => enviar([...inp.files]);
     drop.ondragover = e => { e.preventDefault(); drop.style.borderColor = 'var(--verde,#02654D)'; }; drop.ondragleave = () => drop.style.borderColor = '';
     drop.ondrop = e => { e.preventDefault(); drop.style.borderColor = ''; enviar([...e.dataTransfer.files]); };
-    $$('[data-c]', host).forEach(el => el.onchange = async () => { const d = docs.find(x => x.id === el.closest('tr').dataset.d), c = el.dataset.c; let v = el.value;
+    $$('[data-c]', host).forEach(el => el[el.type === 'date' ? 'onblur' : 'onchange'] = async () => { if (el.type === 'date' && el.value === el.defaultValue) return;   // data: grava ao sair do campo, para não interromper a digitação
+      const d = docs.find(x => x.id === el.closest('tr').dataset.d), c = el.dataset.c; let v = el.value;
       if (c === 'valor') v = num(v) || null; else if (!v) v = null; else if (c === 'linha_digitavel') { const l = mfdLinha(v); v = v.replace(/\D/g, ''); if (l && !d.vencimento) await salvar(d, { vencimento: l.venc }); }
       await salvar(d, { [c]: v }); if (c === 'tipo' && v !== 'Boleto' && d.nf_ref) await salvar(d, { nf_ref: null });
       if (c === 'tipo' || c === 'valor' || c === 'numero') for (const b of ligar()) await salvar(b, { nf_ref: b.nf_ref }); desenhar(); });

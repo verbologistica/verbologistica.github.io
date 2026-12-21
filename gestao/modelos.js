@@ -59,9 +59,10 @@ async function contextoDocumento(colaboradorId, empEscolhida = null, resp = null
   }
   return ctx;
 }
-const lacunasDoModelo = html => [...new Set([...String(html || '').matchAll(/\{\{\s*\?([^}]+?)\s*\}\}/g)].map(m => m[1].trim()))];
+const lacunasDoModelo = html => [...new Set([...String(html || '').matchAll(/\{\{\s*[#^\/]?\s*\?([^}]+?)\s*\}\}/g)].map(m => m[1].trim()))];
 // tipo de cada lacuna pelo próprio texto: "(a, b ou c)" vira lista; datas, CPF, clínica, equipamento e observações têm campo próprio
 function lacunaInfo(l) {
+  if (/^benef[ií]cio\s*:/i.test(l)) return { rot: l.replace(/^benef[ií]cio\s*:\s*/i, ''), tipo: 'check', ops: null, dica: '' };   // item opcional: marcado entra no documento
   const m = l.match(/^(.*?)\s*\(([^)]*)\)\s*$/), base = (m ? m[1] : l).trim(), par = m ? m[2].trim() : '';
   let ops = par && !/^(ex\.?|conforme)/i.test(par) && /,| ou /.test(par) ? par.split(/\s*,\s*|\s+ou\s+/).map(x => x.trim()).filter(Boolean).map(x => x[0].toUpperCase() + x.slice(1)) : null;
   if (/prazo de guarda/i.test(base)) ops = ['6 meses', '12 meses', '24 meses'];
@@ -170,6 +171,7 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
     `<option value="eu">${esc(estado.usuario.nome)} (eu)</option>`;
   const campoLacuna = (x, k) => {
     const nm = 'l_' + k, rot = esc(x.rot);
+    if (x.tipo === 'check') return `${L.findIndex(y => y.tipo === 'check') === k ? '<div class="largo"><b>Benefícios que constam no documento</b> <span class="muted">(desmarque o que não se aplica ao cargo)</span></div>' : ''}<label class="check"><input type="checkbox" name="${nm}" checked> ${rot}</label>`;
     if (x.tipo === 'cand_nome' || x.tipo === 'cand_cpf') return `<label class="campo"${cands.length ? ' data-cand-manual hidden' : ''}>${rot}<input name="${nm}"${x.tipo === 'cand_cpf' ? ' inputmode="numeric" data-cpf placeholder="000.000.000-00"' : ''}></label>`;
     if (x.tipo === 'endclinica') return `<label class="campo largo">${rot}<input name="${nm}" placeholder="Preenchido ao escolher a clínica"></label>`;
     if (x.tipo === 'clinica') return `<label class="campo largo">${rot}<select name="${nm}" data-clinica><option value="">Escolha…</option>${fornOrd.map(f => `<option value="${esc(nomeForn(f))}" data-end="${esc(endForn(f))}">${esc(nomeForn(f))}${f.cidade ? ' · ' + esc(f.cidade) : ''}</option>`).join('')}<option value="__outro">Outra (digitar)</option></select><input name="${nm}_outro" placeholder="Nome da clínica / laboratório" hidden></label>`;
@@ -217,7 +219,7 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
     const ctx = Object.assign(await contextoDocumento(ehCand ? null : r.colab || null, empSel, respObj), extra);
     if (ehCand) ctx.colaborador = { ...(ctx.colaborador || {}), nome: r.cand_nome_m.trim(), cpf: r.cand_cpf_m ? fmtCPF(soDigitos(r.cand_cpf_m)) : '', cargo: r.cand_cargo_m || '' };
     const cand = cands.find(c => c.id === r.cand);
-    const resp_ = (x, k) => { let v = r['l_' + k] || '';
+    const resp_ = (x, k) => { if (x.tipo === 'check') return !!r['l_' + k]; let v = r['l_' + k] || '';
       if (x.tipo === 'cand_nome' && cand) v = cand.nome;
       if (x.tipo === 'cand_cpf' && cand) v = cand.cpf ? fmtCPF(cand.cpf) : '';
       if (x.tipo === 'clinica' && v === '__outro') v = r['l_' + k + '_outro'] || '';
@@ -229,7 +231,7 @@ async function gerarDocumento(modelo, colaboradorId = null, extra = {}) {
     if (ehWord) {
       const plano = { ...ctx, colaborador: ctx.colaborador || {}, lista_documentos_admissionais: (ctx.lista_documentos_admissionais || '').replace(/<li>/g, '• ').replace(/<[^>]+>/g, '\n').replace(/\n+/g, '\n').trim() };
       const doc = new window.docxtemplater(zip, { paragraphLoop: true, linebreaks: true, delimiters: { start: '{{', end: '}}' },
-        nullGetter: () => '__________', parser: tag => ({ get: s => tag.startsWith('?') ? (respostas[tag.slice(1).trim()] || '__________') : tag.split('.').reduce((o, k) => (o == null ? o : o[k]), s) }) });
+        nullGetter: () => '__________', parser: tag => ({ get: s => tag.startsWith('?') ? ((v => typeof v === 'boolean' ? v : v || '__________')(respostas[tag.slice(1).trim()])) : tag.split('.').reduce((o, k) => (o == null ? o : o[k]), s) }) });
       doc.render(plano);
       baixarArquivo(doc.getZip().generate({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), nomeArq + '.docx');
     } else {

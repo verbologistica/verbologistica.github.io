@@ -11,7 +11,7 @@ const VG_EVENTO = { requisitada: 'Requisição aberta pelo gestor', reenviada: '
   devolvida: 'Devolvida ao gestor para ajuste', devolvida_diretoria: 'Devolvida pela diretoria ao RH', aprovada: 'Aprovada pela diretoria · seleção aberta',
   reprovada: 'Reprovada', validacao_desfeita: 'Validação do RH desfeita (voltou ao RH)', beneficios_ajustados: 'Benefícios e custo ajustados pelo RH', aberta_selecao: 'Vaga aberta', em_selecao: 'Seleção em andamento', preenchida: 'Vaga preenchida', cancelada: 'Vaga cancelada', suspensa: 'Vaga suspensa' };
 const AD_SETORES = ['RH', 'DP', 'SSMA', 'Almoxarifado', 'Operação', 'Manutenção', 'Qualidade', 'Cliente'];
-const AD_FASES = ['Documentação e registro', 'Segurança e almoxarifado', 'Integração e treinamentos'];
+const AD_FASES = ['Carta proposta', 'Documentação e registro', 'Segurança e almoxarifado', 'Integração e treinamentos'];
 const ST_ETAPA = { pendente: ['Pendente', 'amarelo', '⏳'], feito: ['Concluída', 'verde', '✓'], nao_se_aplica: ['Não se aplica', '', '–'] };
 const ST_TREINO = { agendado: ['Agendado', 'azul'], concluido: ['Concluído', 'verde'], nao_compareceu: ['Não compareceu', 'vermelho'], cancelado: ['Cancelado', ''] };
 const podeRequisitar = () => tem('aprovador', 'diretoria', 'administrador', 'rh', 'dp');
@@ -476,7 +476,7 @@ const AD_PERM_LINK = { ficha: () => editaRH(), docs: () => editaRH(), contrato: 
   tox: () => tem('administrador', 'ssma', 'rh'), epi: () => tem('administrador', 'almoxarifado', 'rh') };
 
 // modelos da biblioteca usados em cada etapa (gerados já preenchidos com os dados do colaborador)
-const AD_MODELOS = { ficha: [['RH-FOR-002', 'Registro de empregado (assinatura)']], docs: [['RH-LST-001', 'Lista de documentos para o colaborador']],
+const AD_MODELOS = { carta: [['RH-REC-002', 'Carta proposta']], lista_docs: [['RH-LST-001', 'Lista de documentos para o colaborador']], ficha: [['RH-FOR-002', 'Registro de empregado (assinatura)']],
   aso: [['RH-FOR-001', 'Encaminhamento para ASO']], tox: [['RH-FOR-003', 'Encaminhamento para toxicológico']], epi: [['SSMA-EPI-001', 'Ficha de EPI']], treinamentos: [['RH-TRE-001', 'Lista de presença']] };
 const AD_EVENTO = { avisado: 'Setor avisado', cobrado: 'Cobrança enviada ao setor', concluida: 'Concluída', nao_se_aplica: 'Marcada como não se aplica', reaberta: 'Reaberta pelo RH', conferida: 'Conferida pelo RH', devolvida: 'Devolvida ao setor' };
 // itens exigidos de cada etapa: o que o responsável precisa entregar e o que o RH confere
@@ -486,6 +486,8 @@ function adRequisitos(e, D) {
   const ordem = { A: 0, B: 1, AB: 1, C: 2, AC: 2, D: 3, AD: 3, E: 4, AE: 4 };
   const curso = (t, tem, val) => R(t, tem && (!val || val >= hj), tem ? (val ? (val < hj ? 'vencido em ' : 'válido até ') + dataBR(val) : 'validade não informada') : 'não consta na ficha');
   switch (e.codigo) {
+    case 'carta': return [R('Carta proposta enviada ao candidato', e.anexos.length || e.status === 'feito'), R('Carta devolvida assinada e anexada', e.anexos.length)];
+    case 'lista_docs': return [R('Lista de documentos enviada ao colaborador', e.status === 'feito', e.status === 'feito' && e.concluido_em ? 'em ' + dataBR(e.concluido_em.slice(0, 10)) : '')];
     case 'ficha': return [R('CPF', D.rh ? c.cpf : true), R('Nascimento', c.data_nascimento), R('Telefone', c.telefone), R('Endereço', c.logradouro && c.cidade), R('Foto da ficha', c.foto_caminho),
       R('Foto do crachá', c.foto_cracha_caminho), R('Contato de emergência', c.emergencia_nome && c.emergencia_telefone), R('Conta ou Pix', c.tem_banco), R('Setor', c.setor_id)];
     case 'docs': return (D.docs_exigidos || []).filter(d => (d.etapa || 'docs') === 'docs').map(d => R(d.nome, d.ok));
@@ -508,6 +510,8 @@ function adRequisitos(e, D) {
 }
 function adDica(e, D) {
   const c = D.col;
+  if (e.codigo === 'carta') return 'Gere a carta proposta, envie ao candidato e anexe a via devolvida assinada. A documentação só começa depois da carta assinada.';
+  if (e.codigo === 'lista_docs') return 'Gere a lista de documentos, envie ao colaborador e confirme o envio. A ficha, os documentos e as demais etapas são liberados depois desta confirmação.';
   if (e.codigo === 'ficha') { const f = [['CPF', D.rh ? c.cpf : true], ['nascimento', c.data_nascimento], ['telefone', c.telefone], ['endereço', c.logradouro && c.cidade], ['foto da ficha', c.foto_caminho],
       ['foto do crachá', c.foto_cracha_caminho], ['contato de emergência', c.emergencia_nome && c.emergencia_telefone], ['conta ou Pix', c.tem_banco], ['setor', c.setor_id]].filter(([, ok]) => !ok).map(([t]) => t);
     return f.length ? `Falta: ${f.join(', ')}.` : 'Ficha completa.'; }
@@ -558,7 +562,7 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
       else if (['docs', 'aso', 'tox', 'contrato'].includes(e.codigo) && fd.length && rh) P.push(`<button class="btn peq prim" data-docs="${e.codigo}">${e.codigo === 'docs' ? `Receber documentos (${fd.length})` : e.codigo === 'contrato' ? 'Anexar contrato assinado' : e.codigo === 'aso' ? 'Anexar ASO à ficha' : 'Anexar resultado à ficha'}</button>`);
       if (['aso', 'tox'].includes(e.codigo) && !(e.codigo === 'aso' ? D.aso : false) && lk && plk) P.push(`<a class="btn peq ${P.length ? '' : 'prim'}" href="${lk[0]}">${e.codigo === 'aso' ? 'Lançar ASO no SSMA' : 'Lançar exame no SSMA'}</a>`);
       if (['epi', 'acessos', 'cnh'].includes(e.codigo) && lk && plk) P.push(`<a class="btn peq" href="${lk[0]}">${esc(lk[1])}</a>`);
-      if (!devolvida && e.codigo !== 'cliente' && !e.auto) P.push(`<button class="btn peq ${P.length ? 'ok' : 'prim'}" data-concl="${e.id}">${e.exige_anexo ? 'Registrar comprovante e concluir' : 'Concluir'}</button>`);
+      if (!devolvida && e.codigo !== 'cliente' && !e.auto) P.push(`<button class="btn peq ${P.length ? 'ok' : 'prim'}" data-concl="${e.id}">${e.codigo === 'carta' ? 'Anexar carta assinada e concluir' : e.codigo === 'lista_docs' ? 'Confirmar envio da lista' : e.exige_anexo ? 'Registrar comprovante e concluir' : 'Concluir'}</button>`);
       (AD_MODELOS[e.codigo] || []).forEach(([cod, t]) => P.push(`<button class="btn peq" data-mod="${cod}" title="Gera o documento preenchido para baixar e enviar">📄 ${esc(t)}</button>`));
       M.push(`<button class="btn peq" data-na="${e.id}">Não se aplica a este colaborador</button>`);
     }
@@ -575,7 +579,7 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const itemEtapa = e => { const [stT, stC, ic] = ST_ETAPA[e.status], bl = bloqueio(e), meu = meus.includes(e.setor) || rh;
     const lk = AD_LINK[e.codigo]?.(c.id), plk = AD_PERM_LINK[e.codigo]?.();
     const reqs = adRequisitos(e, D), okN = reqs.filter(x => x.ok).length, devolvida = e.status === 'pendente' && e.devolvido_em;
-    const como = ['contrato', 'esocial', 'os_seg', 'epi', 'treinamentos', 'cnh', 'cliente'].includes(e.codigo) && e.status === 'pendente' ? adDica(e, D) : '';
+    const como = ['carta', 'lista_docs', 'contrato', 'esocial', 'os_seg', 'epi', 'treinamentos', 'cnh', 'cliente'].includes(e.codigo) && e.status === 'pendente' ? adDica(e, D) : '';
     const av = ultAviso(e);
     const situacao = e.status === 'pendente'
       ? (bl.length ? `<span class="tag">aguardando etapa anterior</span> <span class="muted">${bl.map(x => esc(x.etapa)).join('; ')}</span>`
