@@ -482,7 +482,7 @@ const AD_EVENTO = { avisado: 'Setor avisado', cobrado: 'Cobrança enviada ao set
 // itens exigidos de cada etapa: o que o responsável precisa entregar e o que o RH confere
 function adRequisitos(e, D) {
   const c = D.col, k = D.cnh || {}, a = D.adm, hj = hojeISO(), R = (t, ok, obs) => ({ t, ok: !!ok, obs: obs || '' });
-  const docEt = k => (D.docs_exigidos || []).filter(d => d.etapa === k).map(d => R(d.nome + ' em Documentos da ficha', d.ok));
+  const docEt = k => (D.docs_exigidos || []).filter(d => d.etapa === k && d.obrig !== false).map(d => R(d.nome + ' em Documentos da ficha', d.ok));
   const ordem = { A: 0, B: 1, AB: 1, C: 2, AC: 2, D: 3, AD: 3, E: 4, AE: 4 };
   const curso = (t, tem, val) => R(t, tem && (!val || val >= hj), tem ? (val ? (val < hj ? 'vencido em ' : 'válido até ') + dataBR(val) : 'validade não informada') : 'não consta na ficha');
   switch (e.codigo) {
@@ -490,7 +490,7 @@ function adRequisitos(e, D) {
     case 'lista_docs': return [R('Lista de documentos enviada ao colaborador', e.status === 'feito', e.status === 'feito' && e.concluido_em ? 'em ' + dataBR(e.concluido_em.slice(0, 10)) : '')];
     case 'ficha': return [R('CPF', D.rh ? c.cpf : true), R('Nascimento', c.data_nascimento), R('Telefone', c.telefone), R('Endereço', c.logradouro && c.cidade), R('Foto da ficha', c.foto_caminho),
       R('Foto do crachá', c.foto_cracha_caminho), R('Contato de emergência', c.emergencia_nome && c.emergencia_telefone), R('Conta ou Pix', c.tem_banco), R('Setor', c.setor_id)];
-    case 'docs': return (D.docs_exigidos || []).filter(d => (d.etapa || 'docs') === 'docs').map(d => R(d.nome, d.ok));
+    case 'docs': return (D.docs_exigidos || []).filter(d => (d.etapa || 'docs') === 'docs' && d.obrig !== false).map(d => R(d.nome, d.ok));   // só os obrigatórios travam a etapa
     case 'aso': return [R('ASO admissional lançado no SSMA', D.aso, D.aso && dataBR(D.aso.data)), ...docEt('aso'), R(D.aso?.resultado === 'apto_restricao' ? 'Resultado apto (com restrição)' : 'Resultado apto', D.aso && /^apto/.test(D.aso.resultado || ''), D.aso && !/^apto/.test(D.aso.resultado || '') ? D.aso.resultado : '')];
     case 'tox': return [R('Toxicológico negativo lançado no SSMA', e.status === 'feito'), ...docEt('tox')];
     case 'cnh': { const L = [R(`Categoria${k.minima ? ' (exigida ' + k.minima + ')' : ''}`, k.categoria && (!k.minima || ((!k.minima.includes('A') || k.categoria.includes('A')) && Math.max(0, ...[...k.categoria].map(c => ({ B: 1, C: 2, D: 3, E: 4 })[c] || 0)) >= Math.max(0, ...[...k.minima].map(c => ({ B: 1, C: 2, D: 3, E: 4 })[c] || 0)))), k.categoria || 'não informada'),
@@ -563,14 +563,14 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
       const fd = docsFalta(e.codigo);
       if (devolvida) P.push(`<button class="btn peq ok" data-concl="${e.id}">Corrigido: concluir</button>`);
       else if (e.codigo === 'ficha' && rh) P.push(`<button class="btn peq prim" data-fichaok>Completar ficha aqui</button>`);
-      else if (['docs', 'aso', 'tox', 'contrato'].includes(e.codigo) && fd.length && rh) P.push(`<button class="btn peq prim" data-docs="${e.codigo}">${e.codigo === 'docs' ? `Receber documentos (${fd.length})` : e.codigo === 'contrato' ? 'Anexar contrato assinado' : e.codigo === 'aso' ? 'Anexar ASO à ficha' : 'Anexar resultado à ficha'}</button>`);
+      else if (['docs', 'aso', 'tox', 'contrato'].includes(e.codigo) && fd.length && rh) P.push(`<button class="btn peq prim" data-docs="${e.codigo}">${e.codigo === 'docs' ? `Receber documentos (${fd.filter(d => d.obrig !== false).length || fd.length})` : e.codigo === 'contrato' ? 'Anexar contrato assinado' : e.codigo === 'aso' ? 'Anexar ASO à ficha' : 'Anexar resultado à ficha'}</button>`);
       if (['aso', 'tox'].includes(e.codigo) && !(e.codigo === 'aso' ? D.aso : false) && lk && plk) P.push(`<a class="btn peq ${P.length ? '' : 'prim'}" href="${lk[0]}">${e.codigo === 'aso' ? 'Lançar ASO no SSMA' : 'Lançar exame no SSMA'}</a>`);
       if (['epi', 'acessos', 'cnh'].includes(e.codigo) && lk && plk) P.push(`<a class="btn peq" href="${lk[0]}">${esc(lk[1])}</a>`);
       if (!devolvida && e.codigo !== 'cliente' && !e.auto) P.push(`<button class="btn peq ${P.length ? 'ok' : 'prim'}" data-concl="${e.id}">${e.codigo === 'carta' ? 'Anexar carta assinada e concluir' : e.codigo === 'lista_docs' ? 'Confirmar envio da lista' : e.exige_anexo ? 'Registrar comprovante e concluir' : 'Concluir'}</button>`);
       (AD_MODELOS[e.codigo] || []).forEach(([cod, t]) => P.push(`<button class="btn peq" data-mod="${cod}" title="Gera o documento preenchido para baixar e enviar">📄 ${esc(t)}</button>`));
       M.push(`<button class="btn peq" data-na="${e.id}">Não se aplica a este colaborador</button>`);
     }
-    if (!pend && rh && e.status === 'feito' && ['aso', 'tox', 'contrato'].includes(e.codigo) && docsFalta(e.codigo).length) P.push(`<button class="btn peq prim" data-docs="${e.codigo}">${e.codigo === 'aso' ? 'Anexar ASO à ficha' : e.codigo === 'tox' ? 'Anexar resultado à ficha' : 'Anexar contrato assinado'}</button>`);
+    if (!pend && rh && e.status === 'feito' && ['docs', 'aso', 'tox', 'contrato'].includes(e.codigo) && docsFalta(e.codigo).length) P.push(`<button class="btn peq ${e.codigo === 'docs' ? '' : 'prim'}" data-docs="${e.codigo}">${e.codigo === 'docs' ? `Receber outros documentos da lista (${docsFalta('docs').length})` : e.codigo === 'aso' ? 'Anexar ASO à ficha' : e.codigo === 'tox' ? 'Anexar resultado à ficha' : 'Anexar contrato assinado'}</button>`);
     if (e.codigo === 'cliente' && (meu || rh) && (pend || (e.status === 'nao_se_aplica' && rh))) P.push(`<button class="btn peq" data-cli="definir">${a.cliente ? 'Trocar cliente' : 'Informar cliente'}</button>`);
     if (e.codigo === 'cliente' && pend && meu && a.cliente) P.push(!a.cli_enviado_em ? '<button class="btn peq prim" data-cli="enviar">Docs enviados ao cliente</button>' : '<button class="btn peq ok" data-cli="aprovar">Cliente aprovou</button><button class="btn peq" data-cli="recusar">Cliente pediu ajuste</button>');
     if (e.precisa_conferencia && rh) P.push(`<button class="btn peq prim" data-conferir="${e.id}">Conferir</button><button class="btn peq" data-devolver="${e.id}">Devolver ao setor</button>`);
@@ -698,13 +698,14 @@ rota('/rh/admissoes/ver/:id', async (tela, id) => {
   const salvarDoc = async (tipo, arquivos, extra = {}) => { const [doc] = await api.inserir('colaborador_documentos', { colaborador_id: c.id, tipo_id: tipo, ...extra });
     if (arquivos?.length) await window.anexar('documento_colaborador', doc.id, arquivos); };
   $$('[data-docs]', tela).forEach(b => (b.onclick = async () => {
-    const k = b.dataset.docs, nomes = new Set(docsFalta(k).map(d => d.nome)), ts = (await tiposDoc()).filter(t => nomes.has(t.nome));
+    const k = b.dataset.docs, nomes = new Set(docsFalta(k).map(d => d.nome)), obrig = new Set(docsFalta(k).filter(d => d.obrig !== false).map(d => d.nome)), ts = (await tiposDoc()).filter(t => nomes.has(t.nome));
     const r = await modal(`<form><h2>${k === 'docs' ? 'Receber documentos admissionais' : 'Anexar à ficha'} · ${esc(c.nome)}</h2><div class="form">
-      <p class="muted largo">Cada arquivo vai para Documentos da ficha com o tipo certo. Envie os que tiver agora; os outros continuam pendentes.</p>
-      ${ts.map(t => `<div class="largo ad-doc-l"><b>${esc(t.nome)}</b>${t.orientacao ? `<div class="muted">${esc(t.orientacao)}</div>` : ''}
+      <p class="muted largo">Mesma relação da lista de documentos enviada ao colaborador. Cada arquivo vai para Documentos da ficha com o tipo certo. Envie os que tiver agora; os outros continuam pendentes. * obrigatório para concluir a etapa.</p>
+      ${[['colaborador', 'Documentos do colaborador'], ['dependentes', 'Documentos dos dependentes']].map(([g, tit]) => { const tg = ts.filter(t => (t.grupo || 'colaborador') === g); if (!tg.length) return '';
+        return `${k === 'docs' ? `<h3 class="largo" style="margin:14px 0 0;color:var(--verde,#02654D)">${tit}</h3>${g === 'dependentes' ? '<p class="muted largo" style="margin:0">Marque “Não se aplica” no que o colaborador não tiver.</p>' : ''}` : ''}${tg.map(t => `<div class="largo ad-doc-l"><b>${esc(t.nome)}${obrig.has(t.nome) ? ' *' : ''}</b>${t.orientacao ? `<div class="muted">${esc(t.orientacao)}</div>` : ''}
         <div class="ad-doc-c"><label class="campo">Arquivo (PDF ou foto)<input type="file" name="f_${t.id}" multiple accept="image/*,application/pdf"></label>
         <label class="campo">Emissão<input type="date" name="e_${t.id}"></label>${t.tem_validade ? `<label class="campo">Vencimento<input type="date" name="v_${t.id}"></label>` : ''}
-        ${k === 'docs' ? `<label class="check"><input type="checkbox" name="n_${t.id}"> Não se aplica</label>` : ''}</div></div>`).join('') || '<p class="largo">Nada pendente.</p>'}</div>
+        ${k === 'docs' ? `<label class="check"><input type="checkbox" name="n_${t.id}"> Não se aplica</label>` : ''}</div></div>`).join('')}`; }).join('') || '<p class="largo">Nada pendente.</p>'}</div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar</button></div></form>`,
       { validar: d => ts.some(t => d['f_' + t.id]?.length || d['n_' + t.id]) ? null : 'Anexe pelo menos um documento.' });
     if (!r) return;
