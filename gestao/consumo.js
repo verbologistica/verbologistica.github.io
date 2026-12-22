@@ -33,21 +33,25 @@ rota('/operacao/consumo', async tela => {
   if (typeof plCss !== 'undefined' && !document.getElementById('pl-css')) document.head.insertAdjacentHTML('beforeend', plCss);
   document.body.classList.add('pl-largo'); if (typeof vgCardsCss === 'function') vgCardsCss();
   const P = estado.params, hoje = hojeISO(), ini = P.get('de') || somaDias(hoje, -29), fim = P.get('ate') || hoje;
-  let ls, hist, seg;
-  try { [ls, hist, seg] = await Promise.all([
+  let ls, hist, seg, kc;
+  try { [ls, hist, seg, kc] = await Promise.all([
     api.listar('v_abastecimentos', `data=gte.${somaDias(ini, -90)}&data=lte.${fim}&status=neq.cancelado&combustivel=ilike.diesel*&order=data_hora.asc&limit=5000`),
     api.rpc('frota_historico', {}).catch(() => []),
-    api.listar('seguranca_eventos', `inicio=gte.${new Date(ini + 'T00:00:00-03:00').toISOString()}&inicio=lte.${new Date(fim + 'T23:59:59-03:00').toISOString()}&tipo=in.(motor_ligado,velocidade)&select=tipo,motorista,duracao_s&limit=5000`).catch(() => [])]); }
+    api.listar('seguranca_eventos', `inicio=gte.${new Date(ini + 'T00:00:00-03:00').toISOString()}&inicio=lte.${new Date(fim + 'T23:59:59-03:00').toISOString()}&tipo=in.(motor_ligado,velocidade)&select=tipo,motorista,duracao_s&limit=5000`).catch(() => []),
+    api.rpc('abastecimentos_km_creare', { p_ini: somaDias(ini, -90), p_fim: fim }).catch(() => [])]); }
   catch (err) { falha(err); return; }
   const frotaEm = a => { const t = new Date(a.data_hora || a.data + 'T12:00:00-03:00').getTime();
     const h = (hist || []).find(x => x.equipamento_id === a.equipamento_id && new Date(x.inicio).getTime() <= t && (!x.fim || new Date(x.fim).getTime() > t)); return (h || (hist || []).find(x => x.equipamento_id === a.equipamento_id && !x.fim))?.frota || a.placa || '—'; };
-  // km rodado = hodômetro deste abastecimento − o do anterior do mesmo veículo (anterior com km válido; salto de até 6.000 km)
+  // km de referência: hodômetro do Creare no horário do abastecimento; sem leitura do Creare, o km digitado. Divergência acima de 50 km fica destacada.
+  const KC = Object.fromEntries((kc || []).map(x => [x.id, +x.km_creare]));
+  (ls || []).forEach(a => { const c = KC[a.id], d = +a.km >= 1000 ? +a.km : null; a.kmCreare = c || null; a.kmRef = c || d; a.fonteKm = c ? 'creare' : d ? 'manual' : null; a.diverge = c && d ? Math.round(d - c) : null; if (a.diverge != null && Math.abs(a.diverge) <= 50) a.diverge = null; });
+  // km rodado = km de referência deste abastecimento − o do anterior do mesmo veículo (salto de até 6.000 km)
   const porVei = {}; (ls || []).forEach(a => (porVei[a.veiculo_id || a.placa] ||= []).push(a));
-  Object.values(porVei).forEach(xs => xs.forEach((a, i) => { const p = xs.slice(0, i).reverse().find(b => +b.km >= 1000); const dk = p && +a.km ? +a.km - +p.km : null;
+  Object.values(porVei).forEach(xs => xs.forEach((a, i) => { const p = xs.slice(0, i).reverse().find(b => b.kmRef); const dk = p && a.kmRef ? a.kmRef - p.kmRef : null;
     a.kmInt = dk > 0 && dk <= 6000 ? dk : null; a.kml = a.kmInt && +a.litros > 0 ? a.kmInt / +a.litros : null; }));
   const todos = (ls || []).filter(a => a.data >= ini).map(a => ({ ...a, frota: frotaEm(a) })).filter(a => /^VER-/.test(a.frota));
   const ok = todos.filter(a => a.kml != null), foraFaixa = ok.filter(a => a.kml < 1 || a.kml > 4), validos = ok.filter(a => a.kml >= 1 && a.kml <= 4);
-  const semKm = todos.length - ok.length;
+  const semKm = todos.length - ok.length, divergentes = todos.filter(a => a.diverge != null), manuais = todos.filter(a => a.fonteKm === 'manual');
   const soma = xs => { const km = xs.reduce((s, a) => s + a.kmInt, 0), lit = xs.reduce((s, a) => s + +a.litros, 0), r = xs.reduce((s, a) => s + +a.valor_total, 0); return { km, lit, r, kml: lit ? km / lit : null, n: xs.length }; };
   const grupo = chave => Object.entries(validos.reduce((o, a) => ((o[chave(a) || '—'] ||= []).push(a), o), {})).map(([k, xs]) => ({ k, ...soma(xs) })).sort((a, b) => a.kml - b.kml);
   const G = soma(validos), porFrota = grupo(a => a.frota), porMot = grupo(a => a.motorista);
@@ -62,13 +66,14 @@ rota('/operacao/consumo', async tela => {
   abFr.slice(0, 5).forEach(x => sug.push(`Frota ${x.k}: ${csN(x.kml)} km/L, abaixo da meta de 2,0. Pedir à manutenção para conferir bicos injetores, filtro de ar, vazamentos e calibragem dos pneus; conferir se os abastecimentos foram de tanque cheio.`));
   abMot.slice(0, 6).forEach(x => { const s = segMot[jcNorm ? jcNorm(x.k) : x.k]; const extra = s ? [s.ml && `${s.ml} parada(s) com motor ligado (${Math.round(s.mls / 60)} min)`, s.vel && `${s.vel} excesso(s) de velocidade`].filter(Boolean).join(' e ') : '';
     sug.push(`${x.k}: ${csN(x.kml)} km/L (meta 2,0)${extra ? `, com ${extra} no Creare` : ''}. Orientar sobre marcha lenta, rotação na faixa verde, antecipação de frenagem e velocidade constante.`); });
+  if (divergentes.length) sug.push(`${divergentes.length} abastecimento(s) com km digitado diferente do Creare em mais de 50 km (${[...new Set(divergentes.map(x => x.frota))].join(', ')}). A média já usa o km do Creare; corrigir o km digitado e orientar o motorista a conferir o painel antes de lançar.`);
   if (foraFaixa.length) sug.push(`${foraFaixa.length} abastecimento(s) com km/L fora do normal (abaixo de 1 ou acima de 4): provável hodômetro digitado errado ou abastecimento parcial. Ficaram fora das médias; conferir na lista.`);
   if (semKm) sug.push(`${semKm} abastecimento(s) sem km rodado: sem o hodômetro, não entram na média. Cobrar o km no lançamento.`);
   const ed = tem('administrador', 'operacao');
   const card = (cor, ic, t, n, sub) => `<div class="pl-c vg-card" style="--cor:${cor}"><h3>${(typeof VG_IC !== 'undefined' && VG_IC[ic]) || PL_IC[ic] || ''}<span>${t}</span></h3><div class="pl-n">${n}</div><div class="pl-pct" style="text-transform:none;letter-spacing:.2px">${sub}</div></div>`;
   const nome = `Consumo de diesel ${dataBR(ini).replace(/\//g, '-')} a ${dataBR(fim).replace(/\//g, '-')}`;
   tela.innerHTML = `<div class="pl-wrap">
-    <div class="topo"><div><h1>Consumo de diesel</h1><p class="sub">Média km/L por frota e por motorista, dos abastecimentos lançados. Meta do mês: 2,0 km/L (o contrato com o cliente é 1,8).</p></div>
+    <div class="topo"><div><h1>Consumo de diesel</h1><p class="sub">Média km/L por frota e por motorista: litros dos abastecimentos lançados e km pelo hodômetro do Creare no horário de cada abastecimento. Meta do mês: 2,0 km/L (o contrato com o cliente é 1,8).</p></div>
       <div class="acoes"><button class="btn" data-cexp="png">Imagem (PNG)</button><button class="btn" data-cexp="pdf">PDF</button><a class="btn" href="#/operacao/abastecimentos">Abastecimentos</a></div></div>
     <form class="filtros pl-barra" id="cs-f"><label>De <input type="date" name="de" value="${ini}"></label><label>Até <input type="date" name="ate" value="${fim}"></label><button class="btn prim">Ver</button>
       <button type="button" class="btn" data-per="7">Últimos 7 dias</button><button type="button" class="btn" data-per="30">Últimos 30 dias</button></form>
@@ -87,13 +92,13 @@ rota('/operacao/consumo', async tela => {
       <div class="pl-c" style="--cor:#DDA936;margin-top:14px"><h3>${PL_IC.alerta}Evolução do km/L ${sem ? 'por semana' : 'por dia'}</h3>${csLinha(serie)}</div>
       <div class="pl-c" style="--cor:#C5A3FF;margin-top:14px"><h3>${PL_IC.prancheta}Sugestões</h3><ul style="margin:8px 0 0;padding-left:18px;line-height:1.6;color:#EAF2EE;font-size:13.5px">${sug.map(s => `<li>${esc(s)}</li>`).join('') || '<li>Sem dados suficientes no período.</li>'}</ul></div>
     </div></div>
-    <div class="cartao" style="margin-top:12px"><h2>Km por abastecimento</h2>${todos.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data e hora</th><th>Nº</th><th>Frota</th><th>Placa</th><th>Motorista</th><th>Posto</th><th class="num">Litros</th><th class="num">Km no abastecimento</th><th class="num">Km rodado</th><th class="num">km/L</th><th>Situação</th></tr></thead><tbody>
+    <div class="cartao" style="margin-top:12px"><h2>Km por abastecimento</h2>${todos.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data e hora</th><th>Nº</th><th>Frota</th><th>Placa</th><th>Motorista</th><th>Posto</th><th class="num">Litros</th><th class="num">Km digitado</th><th class="num">Km do Creare</th><th class="num">Km rodado</th><th class="num">km/L</th><th>Situação</th></tr></thead><tbody>
       ${todos.slice().reverse().map(a => { const v = a.kml, fora = v != null && (v < 1 || v > 4);
         return `<tr class="clicavel" onclick="location.hash='#/operacao/abastecimentos/ver/${a.id}'"><td class="nowrap">${csDH(a)}</td><td class="mono">${esc(a.numero)}</td><td><b>${esc(a.frota)}</b></td><td class="mono">${esc(a.placa || '')}</td><td>${esc(a.motorista || '—')}</td><td>${esc(a.posto_nome || a.posto || '')}</td>
-        <td class="num">${csN(a.litros)}</td><td class="num">${+a.km ? (+a.km).toLocaleString('pt-BR') : '—'}</td><td class="num">${a.kmInt ? a.kmInt.toLocaleString('pt-BR') : '—'}</td><td class="num"><b style="color:${fora ? '#9AA5B1' : csCor(v)}">${v == null ? '—' : csN(v)}</b></td>
-        <td>${v == null ? (+a.km ? '<span class="tag">sem abastecimento anterior com km</span>' : '<span class="tag">sem km</span>') : fora ? '<span class="tag">fora do normal · fora da média</span>' : v >= CS_META_MOT ? '<span class="tag verde">na meta</span>' : v >= CS_META_CLI ? '<span class="tag amarelo">abaixo da meta (acima de 1,8 do cliente)</span>' : '<span class="tag vermelho">abaixo da meta e do cliente</span>'}</td></tr>`; }).join('')}</tbody></table></div>`
+        <td class="num">${csN(a.litros)}</td><td class="num" style="${a.diverge != null ? 'color:#E5484D;font-weight:700' : ''}">${+a.km ? (+a.km).toLocaleString('pt-BR') : '—'}</td><td class="num">${a.kmCreare ? Math.round(a.kmCreare).toLocaleString('pt-BR') : '<span class="muted">sem sinal</span>'}</td><td class="num">${a.kmInt ? Math.round(a.kmInt).toLocaleString('pt-BR') : '—'}</td><td class="num"><b style="color:${fora ? '#9AA5B1' : csCor(v)}">${v == null ? '—' : csN(v)}</b></td>
+        <td>${v == null ? (+a.km ? '<span class="tag">sem abastecimento anterior com km</span>' : '<span class="tag">sem km</span>') : fora ? '<span class="tag">fora do normal · fora da média</span>' : v >= CS_META_MOT ? '<span class="tag verde">na meta</span>' : v >= CS_META_CLI ? '<span class="tag amarelo">abaixo da meta (acima de 1,8 do cliente)</span>' : '<span class="tag vermelho">abaixo da meta e do cliente</span>'}${a.diverge != null ? ` <span class="tag vermelho" title="A média usa o km do Creare">km digitado diverge do Creare (${a.diverge > 0 ? '+' : ''}${a.diverge.toLocaleString('pt-BR')} km)</span>` : ''}${a.fonteKm === 'manual' ? ' <span class="tag">km manual (Creare sem sinal)</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<div class="vazio">Nenhum abastecimento de diesel de frota VER no período.</div>'}
-      <p class="muted">Km rodado = km deste abastecimento − km do abastecimento anterior do mesmo veículo; o primeiro lançamento mostra o km, mas não tem km rodado nem km/L. km/L = km rodado ÷ litros abastecidos. Abastecimento parcial distorce o valor de um lançamento, mas não a média do período. As médias somam km e litros (não é média de médias). Só diesel e frotas VER; valores abaixo de 1 ou acima de 4 km/L ficam fora das médias por indicarem erro de lançamento.${ed ? '' : ''}</p></div></div>`;
+      <p class="muted">${divergentes.length ? `<b style="color:#E5484D">${divergentes.length} abastecimento(s) com km digitado diferente do Creare</b> (mais de 50 km): a média usa o km do Creare; corrija o km digitado no lançamento. ` : ''}${manuais.length ? `${manuais.length} abastecimento(s) sem leitura do Creare no horário usam o km digitado. ` : ''}Km de referência = hodômetro do Creare no horário do abastecimento (até 2 h antes ou depois); sem sinal do Creare, o km digitado. Km rodado = km de referência deste abastecimento − o do abastecimento anterior do mesmo veículo; o primeiro lançamento mostra o km, mas não tem km rodado nem km/L. km/L = km rodado ÷ litros abastecidos. Abastecimento parcial distorce o valor de um lançamento, mas não a média do período. As médias somam km e litros (não é média de médias). Só diesel e frotas VER; valores abaixo de 1 ou acima de 4 km/L ficam fora das médias por indicarem erro de lançamento.${ed ? '' : ''}</p></div></div>`;
   const f = $('#cs-f', tela), ir = d => { location.hash = '#/operacao/consumo?' + new URLSearchParams({ de: d.de, ate: d.ate }); };
   f.onsubmit = e => { e.preventDefault(); ir(formDados(f)); };
   $$('[data-per]', tela).forEach(b => b.onclick = () => ir({ de: somaDias(hoje, -(+b.dataset.per) + 1), ate: hoje }));
