@@ -123,8 +123,9 @@ rota('/rh/vagas/ver/:id', async (tela, id) => {
   const ev = k => [...evs].reverse().find(e => e.evento === k);
   const aprov = !VG_APROV.includes(v.status) && v.status !== 'cancelada';
   const passos = [['Requisição', U[v.solicitante_id]?.nome || '', 'ok'],
-    ['Validação do RH', v.rh_em ? dataBR(v.rh_em.slice(0, 10)) : v.status === 'aguardando_rh' ? 'aguardando' : v.status === 'devolvida' ? 'devolvida' : '', v.rh_em ? 'ok' : v.status === 'reprovada' && !v.rh_em ? 'x' : v.status === 'aguardando_rh' ? 'atual' : ''],
-    ['Diretoria', v.dir_em ? dataBR(v.dir_em.slice(0, 10)) : v.status === 'aguardando_diretoria' ? 'aguardando' : '', v.dir_em ? 'ok' : v.status === 'reprovada' && v.rh_em ? 'x' : v.status === 'aguardando_diretoria' ? 'atual' : ''],
+    // vaga devolvida ao RH depois de validada/aprovada: as etapas do RH e da diretoria voltam a ficar pendentes
+    ['Validação do RH', v.status === 'aguardando_rh' && v.rh_em ? 'devolvida para ajuste' : v.rh_em ? dataBR(v.rh_em.slice(0, 10)) : v.status === 'aguardando_rh' ? 'aguardando' : v.status === 'devolvida' ? 'devolvida' : '', v.status === 'aguardando_rh' ? 'atual' : v.rh_em ? 'ok' : v.status === 'reprovada' && !v.rh_em ? 'x' : ''],
+    ['Diretoria', v.status === 'aguardando_diretoria' ? 'aguardando' : v.status === 'aguardando_rh' && v.dir_em ? 'nova aprovação pendente' : ['aguardando_rh', 'devolvida'].includes(v.status) ? '' : v.dir_em ? dataBR(v.dir_em.slice(0, 10)) : '', v.status === 'aguardando_diretoria' ? 'atual' : ['aguardando_rh', 'devolvida'].includes(v.status) ? '' : v.dir_em ? 'ok' : v.status === 'reprovada' && v.rh_em ? 'x' : ''],
     ['Seleção', aprov ? (v.status === 'preenchida' ? 'preenchida' : 'em andamento') : '', v.status === 'preenchida' ? 'ok' : aprov ? 'atual' : ''],
     ['Admissão', adms.length ? `${adms.filter(a => a.status === 'concluida').length}/${v.quantidade} concluída(s)` : '', adms.length && adms.every(a => a.status === 'concluida') && adms.length >= v.quantidade ? 'ok' : adms.length ? 'atual' : '']];
   let benHtmlOut = '';
