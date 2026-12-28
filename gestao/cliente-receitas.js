@@ -6,6 +6,9 @@ const TIPO_ADC = { aporte: ['Aporte (início das operações)', 'azul'], pedagio
 const mesRot = m => new Date(m + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 const mesFim = m => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(b === 12 ? a + 1 : a, b === 12 ? 0 : b, 1)).toISOString().slice(0, 10); };
 
+// lê todas as linhas (a API devolve no máximo 1.000 por vez)
+async function pedTodos(q) { const out = []; for (let o = 0; ; o += 1000) { const r = await api.listar('pedagio_passagens', `${q}&limit=1000&offset=${o}`); out.push(...r); if (r.length < 1000) break; } return out; }
+
 // ---------- leitura do extrato do Sem Parar ----------
 async function pedLerExtrato(arq) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
@@ -58,9 +61,9 @@ rota('/operacao/pedagios', async tela => {
   const rot = modo === 'fech' ? 'fechamento ' + (F ? fRot(F) : '') : modo === 'per' ? `${dataBR(iniD)} a ${dataBR(fimD)}` : mesRot(mes);
   const SEL = 'select=*,v:viagens(id,numero,cliente_id,chegada_em,status,cl:clientes(nome))';
   const vids = (await api.listar('viagens', modo === 'fech' ? `fechamento_id=eq.${fech}&select=id` : `ativo=eq.true&status=neq.cancelada&chegada_em=gte.${ini}&chegada_em=lt.${fim}&select=id`).catch(() => [])).map(v => v.id);
-  const psV = []; for (let k = 0; k < vids.length; k += 80) psV.push(...await api.listar('pedagio_passagens', `viagem_id=in.(${vids.slice(k, k + 80).join(',')})&${SEL}&order=data_hora&limit=5000`));
+  const psV = []; for (let k = 0; k < vids.length; k += 80) psV.push(...await pedTodos(`viagem_id=in.(${vids.slice(k, k + 80).join(',')})&${SEL}&order=data_hora,id`));
   const [psS, ads, cics] = await Promise.all([
-    modo === 'fech' ? Promise.resolve([]) : api.listar('pedagio_passagens', `data_hora=gte.${ini}&data_hora=lt.${fim}&or=(viagem_id.is.null,tipo_uso.neq.PASSAGENS)&${SEL}&order=data_hora&limit=5000`),
+    modo === 'fech' ? Promise.resolve([]) : pedTodos(`data_hora=gte.${ini}&data_hora=lt.${fim}&or=(viagem_id.is.null,tipo_uso.neq.PASSAGENS)&${SEL}&order=data_hora,id`),
     modo === 'mes' ? api.listar('v_cliente_adiantamentos', `tipo=eq.pedagio&competencia=eq.${mes}&cancelado_em=is.null`).catch(() => []) : Promise.resolve([]),
     api.rpc('pedagio_ciclos', modo === 'fech' ? { p_ini: new Date(F.periodo_ini + 'T00:00:00-03:00').toISOString(), p_fim: new Date(Date.parse(F.periodo_fim + 'T00:00:00-03:00') + 6 * 864e5).toISOString() } : { p_ini: ini, p_fim: fim }).catch(() => [])]);
   const ps = [...new Map([...psV, ...psS].map(p => [p.id, p])).values()];
@@ -82,7 +85,7 @@ rota('/operacao/pedagios', async tela => {
   const saldo = totAd - totReemb, ehF = modo === 'fech';
   // conciliação por fatura do Sem Parar (interno): todas as linhas das faturas que aparecem no período
   const fats = [...new Set(ps.map(p => p.fatura).filter(Boolean))], FL = [];
-  for (let k = 0; k < fats.length; k += 20) FL.push(...await api.listar('pedagio_passagens', `fatura=in.(${fats.slice(k, k + 20).map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=id,fatura,tipo_uso,valor,debito_credito,viagem_id,suspeita,reembolso_titulo_id,data_hora&limit=10000`).catch(() => []));
+  for (let k = 0; k < fats.length; k += 20) FL.push(...await pedTodos(`fatura=in.(${fats.slice(k, k + 20).map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=id,fatura,tipo_uso,valor,debito_credito,viagem_id,suspeita,reembolso_titulo_id,data_hora&order=id`).catch(() => []));
   const tids2 = [...new Set(FL.map(p => p.reembolso_titulo_id).filter(x => x && !TIT[x]))];
   if (tids2.length) (await api.listar('titulos', `id=in.(${tids2.join(',')})&select=id,numero,status,valor_total,descricao`).catch(() => [])).forEach(x => { TIT[x.id] = x; });
   const ENC = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'];
@@ -106,7 +109,7 @@ rota('/operacao/pedagios', async tela => {
   if (modo === 'mes') {
     const fimMes = fimD, hoje = hojeISO(), ultDia = hoje < fimMes ? (hoje < iniD ? iniD : hoje) : fimMes;
     const [pm, ult] = await Promise.all([
-      api.listar('pedagio_passagens', `data_hora=gte.${ini}&data_hora=lt.${fim}&tipo_uso=eq.PASSAGENS&suspeita=eq.false&viagem_id=not.is.null&select=valor,debito_credito,data_hora,data_hora_ajustada,v:viagens(cliente_id,cl:clientes(nome))&limit=10000`).catch(() => []),
+      pedTodos(`data_hora=gte.${ini}&data_hora=lt.${fim}&tipo_uso=eq.PASSAGENS&suspeita=eq.false&viagem_id=not.is.null&select=valor,debito_credito,data_hora,data_hora_ajustada,v:viagens(cliente_id,cl:clientes(nome))&order=id`).catch(() => []),
       api.listar('pedagio_passagens', 'select=data_hora,importado_em&order=data_hora.desc&limit=1').catch(() => [])]);
     const ultPass = ult[0]?.data_hora?.slice(0, 10), ultImp = ult[0]?.importado_em;
     const dRot = d => d.slice(8, 10) + '/' + d.slice(5, 7), addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
