@@ -116,7 +116,7 @@ rota('/operacao/pedagios', async tela => {
     const avisoAte = addD(fimMes, -20), desatualizado = !ultPass || ultPass < addD(hoje, -7);
     const bloco = ([cid, c]) => {
       const ps2 = c.ps || [], val = p => (p.debito_credito === 'CR' ? -1 : 1) * Number(p.valor), dia = p => (p.data_hora_ajustada || p.data_hora).slice(0, 10);
-      const gasto = ps2.reduce((a, p) => a + val(p), 0), media = gasto / decorr, proj = ultDia >= fimMes ? gasto : gasto + media * Math.max(0, diasMes - decorr), dif = c.ad - proj;
+      const gasto = ps2.reduce((a, p) => a + val(p), 0), media = gasto / decorr, proj = decorr >= diasMes ? gasto : gasto + media * Math.max(0, diasMes - decorr), dif = c.ad - proj;
       let acum = 0; const ws = semanas.map(([a, b]) => { const sp = ps2.filter(p => dia(p) >= a && dia(p) <= b), v = sp.reduce((t, p) => t + val(p), 0); acum += v; return { a, b, n: sp.length, v, acum, fut: a > ultDia }; });
       const maxV = Math.max(1, ...ws.map(w => w.v)), pct = x => c.ad > 0 ? Math.min(100, x / c.ad * 100) : 0;
       const st = !c.ad ? ['Sem adiantamento registrado no mês', '#B7791F', 'Registre o depósito do cliente em Adiantamentos do cliente.']
