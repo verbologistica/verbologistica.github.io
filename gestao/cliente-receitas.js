@@ -87,10 +87,10 @@ rota('/operacao/pedagios', async tela => {
   const deb = p => p.debito_credito === 'CR' ? -Math.abs(Number(p.valor)) : Number(p.valor);
   const SF = Object.fromEntries((await api.listar('sem_parar_faturas', 'select=*').catch(() => [])).map(f => [f.numero, f])), temSF = Object.keys(SF).length > 0;
   const naoFat = p => temSF && p.fatura && !/faturar/i.test(p.fatura) && !SF[p.fatura];   // lançamento com nº de fatura que o Sem Parar não emitiu (cancelada/substituída)
-  const pass = ps.filter(p => p.tipo_uso === 'PASSAGENS'), reemb = pass.filter(p => p.viagem_id && !p.suspeita), susp = pass.filter(p => p.suspeita), corrig = pass.filter(p => p.data_hora_ajustada), semVia = pass.filter(p => !p.viagem_id), taxas = ps.filter(p => p.tipo_uso !== 'PASSAGENS' && !naoFat(p));
+  const pass = ps.filter(p => p.tipo_uso === 'PASSAGENS'), reemb = pass.filter(p => p.viagem_id && !p.suspeita), susp = pass.filter(p => p.suspeita), corrig = pass.filter(p => p.data_hora_ajustada), semVia = pass.filter(p => !p.viagem_id && p.tipo_veiculo !== 'PASSEIO'), passeio = pass.filter(p => !p.viagem_id && p.tipo_veiculo === 'PASSEIO'), taxas = ps.filter(p => p.tipo_uso !== 'PASSAGENS' && !naoFat(p));
   const soma = a => a.reduce((t, p) => t + deb(p), 0), totReemb = soma(reemb), totAd = ads.reduce((t, a) => t + Number(a.valor), 0);
   const porVia = new Map(); reemb.forEach(p => { const x = porVia.get(p.viagem_id) || { v: p.v, n: 0, s: 0, placa: p.placa }; x.n++; x.s += deb(p); porVia.set(p.viagem_id, x); });
-  const porPlaca = new Map(); semVia.forEach(p => { const k = p.placa || '—', x = porPlaca.get(k) || { tipo: p.tipo_veiculo, n: 0, s: 0, ini: p.data_hora, fim: p.data_hora }; x.n++; x.s += deb(p); x.fim = p.data_hora; porPlaca.set(k, x); });
+  const porPlaca = new Map(); [...semVia, ...passeio].forEach(p => { const k = p.placa || '—', x = porPlaca.get(k) || { tipo: p.tipo_veiculo, n: 0, s: 0, ini: p.data_hora, fim: p.data_hora }; x.n++; x.s += deb(p); x.fim = p.data_hora; porPlaca.set(k, x); });
   const porTaxa = new Map(); taxas.forEach(p => porTaxa.set(p.tipo_uso, (porTaxa.get(p.tipo_uso) || 0) + deb(p)));
   const clientes = [...new Map(reemb.filter(p => p.v?.cliente_id).map(p => [p.v.cliente_id, p.v.cl?.nome])).entries()];
   const fin = tem('administrador', 'financeiro'), op = tem('administrador', 'operacao', 'financeiro');
@@ -106,7 +106,7 @@ rota('/operacao/pedagios', async tela => {
   const conc = fats.map(fa => { const L = FL.filter(p => p.fatura === fa), s = f2 => L.filter(f2).reduce((a, p) => a + deb(p), 0), ps2 = p => p.tipo_uso === 'PASSAGENS';
     const ds = L.filter(ps2).map(p => p.data_hora).sort();
     return { fa, sf: SF[fa], nf: naoFat({ fatura: fa }), ini: ds[0], fim: ds[ds.length - 1], tot: s(() => true), ped: s(p => ps2(p) && p.viagem_id && !p.suspeita && emPedido(p)), pend: s(p => ps2(p) && p.viagem_id && !p.suspeita && !emPedido(p)),
-      susp: s(p => ps2(p) && p.suspeita), sem: s(p => ps2(p) && !p.viagem_id), plano: s(p => !ps2(p) && !ENC.includes(p.tipo_uso) && p.tipo_uso !== 'OUTROS DÉBITOS'),
+      susp: s(p => ps2(p) && p.suspeita), sem: s(p => ps2(p) && !p.viagem_id && p.tipo_veiculo !== 'PASSEIO'), passeio: s(p => ps2(p) && !p.viagem_id && p.tipo_veiculo === 'PASSEIO'), plano: s(p => !ps2(p) && !ENC.includes(p.tipo_uso) && p.tipo_uso !== 'OUTROS DÉBITOS'),
       enc: s(p => ENC.includes(p.tipo_uso)), outros: s(p => p.tipo_uso === 'OUTROS DÉBITOS'),
       pedidos: [...new Set(L.filter(p => ps2(p) && emPedido(p)).map(p => TIT[p.reembolso_titulo_id].numero))].join(', ') }; })
     .sort((a, b) => (a.fa === 'À Faturar') - (b.fa === 'À Faturar') || String(a.ini || '').localeCompare(String(b.ini || '')));
@@ -167,7 +167,7 @@ rota('/operacao/pedagios', async tela => {
       <label>ou fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Ver</button></form>
     <div class="cartao pd-resumo">
       ${kpi(brl(totReemb), `pedágio das viagens · ${porVia.size} viagem(ns)`)}${modo === 'mes' ? kpi(brl(totAd), 'adiantamento recebido no mês') + kpi(brl(Math.abs(saldo)), saldo >= 0 ? 'sobra do adiantamento' : 'falta no adiantamento', saldo >= 0 ? '' : '#D64545') : ''}
-      ${susp.length ? kpi(brl(soma(susp)), `passagens suspeitas · ${susp.length}`, '#D64545') : ''}${ehF ? '' : kpi(brl(soma(semVia)), `passagens sem viagem · ${semVia.length}`) + kpi(brl(soma(taxas)), 'tarifas, multa e juros')}</div>
+      ${susp.length ? kpi(brl(soma(susp)), `passagens suspeitas · ${susp.length}`, '#D64545') : ''}${ehF ? '' : kpi(brl(soma(semVia)), `caminhões sem viagem · ${semVia.length}`) + kpi(brl(soma(passeio)), `veículos de passeio · ${passeio.length}`) + kpi(brl(soma(taxas)), 'tarifas, multa e juros')}</div>
     ${semHTML}
     <div class="cartao"><h2>Reembolso pelo cliente · ${esc(rot)}</h2>
       ${clientes.length ? clientes.map(blocoCli).join('') : '<p class="muted">Nenhum pedágio ligado a viagens neste período.</p>'}
@@ -181,22 +181,23 @@ rota('/operacao/pedagios', async tela => {
           <td>${pr ? esc(TIT[pr.reembolso_titulo_id].numero || '') : '<span class="muted">—</span>'}</td>
           <td style="max-width:320px">${longo ? `<span class="muted">${esc([c.canceladas ? 'Viagem cancelada/excluída no período: ' + c.canceladas : 'Nenhuma viagem cancelada no período', c.creare ? 'Creare: ' + c.creare : ''].filter(Boolean).join(' · '))}</span>` : ''}</td></tr>`; }).join('')}
       <tr class="pd-total"><td>Total</td><td></td><td></td><td></td><td></td><td></td><td class="num">${reemb.length}</td><td class="num"><b>${brl(totReemb)}</b></td><td></td><td></td></tr></tbody></table></div>` : '<div class="vazio">Nenhuma passagem ligada a viagem.</div>'}</div>
-    <div class="cartao"${ehF ? ' hidden' : ''}><h2>Passagens sem viagem e encargos da conta</h2>
+    <div class="cartao"${ehF ? ' hidden' : ''}><h2>Passagens fora do reembolso e encargos da conta</h2>
       ${porPlaca.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Placa</th><th>Tipo</th><th>Período</th><th class="num">Passagens</th><th class="num">Valor</th></tr></thead><tbody>
         ${[...porPlaca].sort((a, b) => b[1].s - a[1].s).map(([k, x]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(x.tipo || '—')}</td><td>${dataHoraBR(x.ini)} a ${dataHoraBR(x.fim)}</td><td class="num">${x.n}</td><td class="num">${brl(x.s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma passagem fora de viagem.</p>'}
       ${porTaxa.size ? `<p style="margin-top:8px"><b>Tarifas e encargos da conta:</b> ${[...porTaxa].map(([k, v]) => `${esc(k.toLowerCase())} ${brl(v)}`).join(' · ')}</p>` : ''}
-      <p class="muted" style="margin:6px 0 0">Passagens de carros de apoio, de caminhões antes do início da operação ou fora de um ciclo de viagem (chegada anterior → chegada) não são cobradas do cliente. Se aparecer passagem de caminhão de viagem aqui, confira se a viagem foi lançada e entregue no sistema.</p></div>
+      <details class="pd-ajuda"><summary>Como ler</summary><p>Veículos de passeio nunca entram na conciliação do cliente. Caminhões aparecem aqui quando a passagem ficou fora de um ciclo de viagem (chegada anterior → chegada); nesse caso, confira se a viagem foi lançada e entregue no sistema.</p></details></div>
     ${fin && conc.length ? (() => {
       const reais = conc.filter(c => !c.nf);
       const cor = c => !c.sf ? ['', 'Aberta'] : /paga/i.test(c.sf.situacao || '') ? ['pd-ok', c.sf.situacao] : /vencid/i.test(c.sf.situacao || '') ? ['pd-erro', c.sf.situacao] : ['', c.sf.situacao || 'Em aberto'];
-      const partes = c => [['Viagens do cliente', c.ped + c.pend + c.susp, '#22628C'], ['Passagens sem viagem', c.sem, '#DDA936'], ['Plano e tarifas', c.plano, '#8A9AA6'], ['Multa e juros', c.enc, '#B23B3B'], ['Saldo anterior', c.outros, '#6B4E9B']].filter(x => Math.abs(x[1]) > 0.004);
+      const partes = c => [['Viagens do cliente', c.ped + c.pend + c.susp, '#22628C'], ['Caminhões sem viagem', c.sem, '#DDA936'], ['Veículos de passeio', c.passeio, '#DDA936'], ['Plano e tarifas', c.plano, '#8A9AA6'], ['Multa e juros', c.enc, '#B23B3B'], ['Saldo anterior', c.outros, '#6B4E9B']].filter(x => Math.abs(x[1]) > 0.004);
       const barra = c => `<div style="font-size:12.5px;color:#3C4650;line-height:1.6">${partes(c).map(x => `<span style="white-space:nowrap;margin-right:12px">${x[0]} <b>${brl(x[1])}</b></span>`).join('')}</div>`;
       const abertas = reais.filter(c => !c.sf || !/paga/i.test(c.sf.situacao || '')), venc = reais.filter(c => c.sf && /vencid/i.test(c.sf.situacao || ''));
       const conferidas = reais.filter(c => c.sf), ok = conferidas.filter(c => Math.abs(Number(c.sf.total) - c.tot) <= 0.05);
       const valor = c => c.sf ? Number(c.sf.total) : c.tot;
       const vTot = venc.reduce((a, c) => a + valor(c), 0);
       return `<div class="cartao"><div class="pd-titulo"><h2>${venc.length ? `Sem Parar: ${brl(vTot)} vencidos` : 'Sem Parar: faturas em dia'}</h2><span class="pd-rot">Situação e valores do portal do Sem Parar</span></div>
-        <p class="pd-sub">A pagar ${brl(abertas.reduce((a, c) => a + valor(c), 0))} em ${abertas.length} fatura(s) · ${ok.length} de ${conferidas.length} conferem com o extrato importado</p>
+        ${(() => { const prox = abertas.filter(c => !c.sf), emit = abertas.filter(c => c.sf && !/vencid/i.test(c.sf.situacao || ''));
+          return `<p class="pd-sub">${venc.length ? `<span class="pd-erro">Vencido: ${brl(vTot)}</span> · ` : ''}${emit.length ? `Emitida a vencer: ${brl(emit.reduce((a, c) => a + valor(c), 0))} · ` : ''}${prox.length ? `Próxima fatura (à faturar no portal): ${brl(prox.reduce((a, c) => a + valor(c), 0))} · ` : ''}${ok.length} de ${conferidas.length} faturas emitidas conferem com o extrato</p>`; })()}
         <div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Fatura</th><th>Passagens</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th>Conferência</th><th style="min-width:280px">Composição</th><th>Conta a pagar</th></tr></thead><tbody>
         ${reais.map(c => { const k = cor(c), dif = c.sf ? c.tot - Number(c.sf.total) : 0;
           return `<tr><td data-r="Fatura">${c.fa === 'À Faturar' ? '<b>Próxima fatura</b><div class="muted" style="font-size:12px">ainda não emitida</div>' : `<b>${esc(c.fa)}</b>`}</td>
@@ -211,7 +212,7 @@ rota('/operacao/pedagios', async tela => {
               : c.fa === 'À Faturar' ? '<span class="muted">—</span>' : op ? `<button class="btn peq" data-lanfat="${esc(c.fa)}" data-tot="${c.sf ? c.sf.total : c.tot}" data-ini="${(c.ini || '').slice(0, 10)}">Lançar nota e boleto</button>` : '<span class="muted">não lançada</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
         ${nfs.length ? `<p class="pd-rot" style="margin-top:10px">Lançamentos do extrato sem fatura no portal: ${nfs.map(c => `${esc(c.fa)} (${brl(c.tot)})`).join(', ')}. O Sem Parar não emitiu essas faturas; os valores não entram nos totais.</p>` : ''}
-        <details class="pd-ajuda"><summary>Como ler</summary><p>Situação e valor vêm do portal do Sem Parar e são atualizados na importação semanal. Conferência compara o valor da fatura com a soma dos lançamentos do extrato. Composição mostra como o valor se divide entre passagens das viagens do cliente, passagens sem viagem, plano e tarifas, multa e juros e saldo anterior.</p></details></div>`; })() : ''}`;
+        <details class="pd-ajuda"><summary>Como ler</summary><p>Situação e valor vêm do portal do Sem Parar e são atualizados na importação semanal. Conferência compara o valor da fatura com a soma dos lançamentos do extrato. Composição mostra como o valor se divide entre passagens das viagens do cliente, caminhões sem viagem, veículos de passeio, plano e tarifas, multa e juros e saldo anterior.</p></details></div>`; })() : ''}`;
   $$('[data-ped]', tela).forEach(tr => tr.onclick = () => pedModal(tr.dataset.ped));
   const lancarNota = async (fatura = '', tot = null, iniF = '') => {
     const [vs, ccs] = await Promise.all([api.listar('vinculos_comerciais', 'parte=eq.fornecedor&ativo=eq.true&descricao=ilike.*ped*g*&select=fornecedor_id,f:fornecedores(razao_social,nome_fantasia)').catch(() => []), centros().catch(() => [])]);
