@@ -9,6 +9,19 @@ const mesFim = m => { const [a, b] = m.split('-').map(Number); return new Date(D
 // lê todas as linhas (a API devolve no máximo 1.000 por vez)
 async function pedTodos(q) { const out = []; for (let o = 0; ; o += 1000) { const r = await api.listar('pedagio_passagens', `${q}&limit=1000&offset=${o}`); out.push(...r); if (r.length < 1000) break; } return out; }
 
+// estilo sóbrio da tela de pedágios: cor só onde indica algo (vencido, falta, atenção)
+function pdEstilo() { if (document.getElementById('pd-css')) return; const st = document.createElement('style'); st.id = 'pd-css'; st.textContent = `
+  .pd-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));padding:0;margin-bottom:14px}
+  .pd-resumo .pd-met{padding:14px 18px;border-left:1px solid #E6E9EB}.pd-resumo .pd-met:first-child{border-left:0}
+  .pd-num{font-size:22px;font-weight:700;color:#1F2A33;line-height:1.2}.pd-rot{font-size:12.5px;color:#5F6B75;margin-top:3px}
+  .pd-num.erro,.pd-erro{color:#B42318}.pd-num.alerta,.pd-alerta{color:#9A6700}.pd-ok{color:#1E7A4C}
+  .pd-sit{font-weight:600;font-size:13px;white-space:nowrap}
+  .pd-titulo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.pd-titulo h2{margin:0}
+  .pd-sub{color:#5F6B75;font-size:13px;margin:4px 0 12px}
+  details.pd-ajuda{margin-top:10px;font-size:12.5px;color:#5F6B75}details.pd-ajuda summary{cursor:pointer;color:#22628C;width:max-content}
+  .pd-barra{height:8px;border-radius:4px;background:#EEF1F3;overflow:hidden;position:relative}.pd-barra>i{position:absolute;top:0;bottom:0;left:0;background:#2F5D7C}.pd-barra>b{position:absolute;top:0;bottom:0;background:#A9BFCF}
+  tr.pd-total td{border-top:2px solid #D5DADE;font-weight:600}`; document.head.append(st); }
+
 // ---------- leitura do extrato do Sem Parar ----------
 async function pedLerExtrato(arq) {
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
@@ -81,7 +94,8 @@ rota('/operacao/pedagios', async tela => {
   const porTaxa = new Map(); taxas.forEach(p => porTaxa.set(p.tipo_uso, (porTaxa.get(p.tipo_uso) || 0) + deb(p)));
   const clientes = [...new Map(reemb.filter(p => p.v?.cliente_id).map(p => [p.v.cliente_id, p.v.cl?.nome])).entries()];
   const fin = tem('administrador', 'financeiro'), op = tem('administrador', 'operacao', 'financeiro');
-  const kpi = (n, r, cor = '') => `<div class="cartao kpi"${cor ? ` style="border-left:4px solid ${cor}"` : ''}><div class="n">${n}</div><div class="r">${r}</div></div>`;
+  pdEstilo();
+  const kpi = (n, r, cor = '') => `<div class="pd-met"><div class="pd-num ${/D64545|C62828|B23B3B/.test(cor) ? 'erro' : ''}">${n}</div><div class="pd-rot">${r}</div></div>`;
   const saldo = totAd - totReemb, ehF = modo === 'fech';
   // conciliação por fatura do Sem Parar (interno): todas as linhas das faturas que aparecem no período
   const fats = [...new Set(ps.map(p => p.fatura).filter(Boolean))], FL = [];
@@ -99,7 +113,7 @@ rota('/operacao/pedagios', async tela => {
   const cs = k => conc.filter(c => !c.nf).reduce((a, c) => a + c[k], 0), nfs = conc.filter(c => c.nf);
   const blocoCli = ([cid, nome]) => { const rs = reemb.filter(p => p.v?.cliente_id === cid), pend = rs.filter(p => !emPedido(p)), gs = [...new Set(rs.filter(emPedido).map(p => p.reembolso_titulo_id))];
     return `<div style="padding:8px 0;border-bottom:1px solid #EEF0F1"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>${esc(nome || 'Cliente')}</b> · ${brl(soma(rs))} no período</div>
-      ${gs.map(g => { const x = TIT[g]; return `<div style="margin:4px 0 0 12px">Já pedido: <a href="#/financeiro/receber/ver/${x.id}">${esc(x.numero || '')}</a> · ${esc(x.descricao || '')} · <b>${brl(soma(rs.filter(p => p.reembolso_titulo_id === g)))}</b> ${x.status === 'pago' ? '<span class="tag verde">Recebido</span>' : x.status === 'parcialmente_pago' ? '<span class="tag amarelo">Recebido em parte</span>' : '<span class="tag azul">Aguardando pagamento do cliente</span>'}</div>`; }).join('')}
+      ${gs.map(g => { const x = TIT[g]; return `<div style="margin:4px 0 0 12px">Já pedido: <a href="#/financeiro/receber/ver/${x.id}">${esc(x.numero || '')}</a> · ${esc(x.descricao || '')} · <b>${brl(soma(rs.filter(p => p.reembolso_titulo_id === g)))}</b> ${x.status === 'pago' ? '<span class="pd-sit pd-ok">Recebido</span>' : x.status === 'parcialmente_pago' ? '<span class="pd-sit pd-alerta">Recebido em parte</span>' : '<span class="pd-sit">Aguardando pagamento do cliente</span>'}</div>`; }).join('')}
       ${pend.length ? `<div style="margin:6px 0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">Ainda não pedido: <b>${brl(soma(pend))}</b> (${new Set(pend.map(p => p.viagem_id)).size} viagem(ns))
         ${fin ? `<button class="btn peq prim" data-reemb="${cid}">Gerar pedido de reembolso · ${esc(rot)}</button>` : '<span class="muted">o financeiro gera o pedido</span>'}</div>` : gs.length ? '' : ''}</div>`; };
   // ---------- controle semanal e previsão do mês (por data da passagem, viagens do cliente) ----------
@@ -124,52 +138,49 @@ rota('/operacao/pedagios', async tela => {
       const gasto = ps2.reduce((a, p) => a + val(p), 0), media = gasto / decorr, proj = decorr >= diasMes ? gasto : gasto + media * Math.max(0, diasMes - decorr), dif = c.ad - proj;
       let acum = 0; const ws = semanas.map(([a, b]) => { const sp = ps2.filter(p => dia(p) >= a && dia(p) <= b), v = sp.reduce((t, p) => t + val(p), 0); acum += v; return { a, b, n: sp.length, z: sp.filter(p => !Number(p.valor)).length, v, acum, fut: a > ultDia }; });
       const maxV = Math.max(1, ...ws.map(w => w.v)), pct = x => c.ad > 0 ? Math.min(100, x / c.ad * 100) : 0;
-      const st = !c.ad ? ['Sem adiantamento registrado no mês', '#B7791F', 'Registre o depósito do cliente em Adiantamentos do cliente.']
-        : dif >= 0 ? ['Dentro da previsão', '#1E8E57', `Projeção de ${brl(proj)} para o mês: sobra estimada de ${brl(dif)}.`]
-        : ['Projeção acima do adiantamento', '#C62828', `Projeção de ${brl(proj)} para o mês: faltam ${brl(-dif)}. ${hoje <= avisoAte ? `Avise o cliente até <b>${dataBR(avisoAte)}</b> (20 dias antes do fim do mês).` : `<b>O prazo de aviso ao cliente (${dataBR(avisoAte)}) já passou.</b>`}`];
-      return `<div style="padding:10px 0;border-bottom:1px solid #EEF0F1"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><h3 style="margin:0">${esc(c.nome || 'Cliente')}</h3>
-          <span class="tag" style="background:${st[1]};color:#fff">${st[0]}</span></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0">
-          ${kpi(brl(c.ad), `adiantado no mês${c.dep.length > 1 ? ` (${c.dep.length} depósitos)` : ''}`, '#22628C')}${kpi(brl(gasto), `gasto até ${dataBR(ultPass && ultPass < ultDia ? ultPass : ultDia)} · ${ps2.length} passagens`, '#DDA936')}
-          ${kpi(brl(media), 'média por dia')}${kpi(brl(proj), 'projeção para o fim do mês', st[1])}${c.ad ? kpi(brl(Math.abs(dif)), dif >= 0 ? 'sobra estimada' : 'falta estimada', dif >= 0 ? '#1E8E57' : '#C62828') : ''}</div>
-        ${c.ad ? `<div style="margin:4px 0 12px"><div class="muted" style="font-size:12px;margin-bottom:4px">Uso do adiantamento</div>
-          <div style="position:relative;height:26px;background:#EEF2F4;border-radius:6px;overflow:hidden">
-            <div style="position:absolute;inset:0 auto 0 0;width:${pct(gasto)}%;background:#22628C"></div>
-            <div style="position:absolute;top:0;bottom:0;left:${pct(gasto)}%;width:${Math.max(0, pct(proj) - pct(gasto))}%;background:repeating-linear-gradient(45deg,#9DB9CF,#9DB9CF 6px,#C7D7E3 6px,#C7D7E3 12px)"></div>
-            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:12px;font-weight:700;color:#10324A"><span>Gasto ${brl(gasto)} (${(gasto / c.ad * 100).toFixed(0)}%)</span><span>Projeção ${brl(proj)} (${(proj / c.ad * 100).toFixed(0)}%)</span></div></div></div>` : ''}
+      const st = !c.ad ? ['pd-alerta', 'Nenhum adiantamento de pedágio registrado neste mês.']
+        : dif >= 0 ? ['pd-ok', `Dentro do adiantamento: sobra estimada de ${brl(dif)}.`]
+        : ['pd-erro', `A projeção passa do adiantamento em ${brl(-dif)}. ${hoje <= avisoAte ? `Avisar o cliente até ${dataBR(avisoAte)}.` : `O prazo de aviso ao cliente (${dataBR(avisoAte)}) já passou.`}`];
+      return `<div style="padding:12px 0 4px">
+        <h3 style="margin:0">${esc(c.nome || 'Cliente')}: ${brl(gasto)} até ${dataBR(ultPass && ultPass < ultDia ? ultPass : ultDia)}, projeção de ${brl(proj)} no mês</h3>
+        <p class="${st[0]}" style="margin:4px 0 10px;font-weight:600">${st[1]}</p>
+        <div class="cartao pd-resumo" style="box-shadow:none;border:1px solid #E6E9EB">
+          ${kpi(brl(c.ad), `adiantado no mês${c.dep.length > 1 ? ` (${c.dep.length} depósitos)` : ''}`)}${kpi(brl(gasto), `gasto · ${ps2.length} passagens`)}
+          ${kpi(brl(media), 'média por dia')}${kpi(brl(proj), 'projeção do mês')}${c.ad ? kpi(brl(Math.abs(dif)), dif >= 0 ? 'sobra estimada' : 'falta estimada', dif >= 0 ? '' : '#C62828') : ''}</div>
+        ${c.ad ? `<div style="margin:0 0 14px"><div class="pd-rot" style="margin-bottom:5px">Uso do adiantamento: gasto ${(gasto / c.ad * 100).toFixed(0)}% · projeção ${(proj / c.ad * 100).toFixed(0)}%</div>
+          <div class="pd-barra"><b style="left:0;width:${pct(proj)}%"></b><i style="width:${pct(gasto)}%"></i></div></div>` : ''}
         <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Semana (sáb. a sex.)</th><th class="num">Passagens</th><th style="width:38%">Gasto na semana</th><th class="num">Acumulado</th>${c.ad ? '<th class="num">% do adiantamento</th>' : ''}</tr></thead><tbody>
           ${ws.map(w => `<tr${w.fut ? ' class="muted"' : ''}><td class="nowrap">${dRot(w.a)} a ${dRot(w.b)}${w.b === sexta(w.b) && new Date(w.b + 'T12:00:00Z').getUTCDay() === 5 ? ' <span class="muted">(sex.)</span>' : ''}</td><td class="num">${w.fut ? '—' : w.n}${!w.fut && w.z ? `<div class="muted" style="font-size:11px">${w.z} sem custo</div>` : ''}</td>
-            <td>${w.fut ? '<span class="muted">a vir</span>' : `<div style="display:flex;align-items:center;gap:8px"><div style="height:14px;width:${Math.max(2, w.v / maxV * 100)}%;max-width:70%;background:#DDA936;border-radius:3px"></div><b style="font-size:12px">${brl(w.v)}</b></div>`}</td>
+            <td>${w.fut ? '<span class="muted">a vir</span>' : `<div style="display:flex;align-items:center;gap:8px"><div style="height:10px;width:${Math.max(2, w.v / maxV * 100)}%;max-width:70%;background:#7E909E;border-radius:2px"></div><span style="font-size:12.5px">${brl(w.v)}</span></div>`}</td>
             <td class="num">${w.fut ? '—' : brl(w.acum)}</td>${c.ad ? `<td class="num">${w.fut ? '—' : (w.acum / c.ad * 100).toFixed(0) + '%'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
-        <p style="margin:8px 0 0;color:${st[1]}">${st[2]}</p></div>`; };
-    semHTML = `<div class="cartao" style="border-left:5px solid #22628C"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><h2 style="margin:0">Controle semanal e previsão do mês · ${esc(mesRot(mes))}</h2>
-        <span class="muted">Revisão toda sexta-feira · aviso ao cliente até ${dataBR(avisoAte)}</span></div>
-      ${desatualizado ? `<div style="margin:10px 0;padding:8px 12px;background:#FDECEA;border-radius:6px;color:#8E1B1B"><b>Extrato desatualizado:</b> a última passagem importada é de ${ultPass ? dataBR(ultPass) : '—'}${ultImp ? ` (importado em ${dataBR(ultImp)})` : ''}. Importe o extrato do Sem Parar desta semana para o controle e a projeção ficarem corretos.</div>` : ''}
-      <p class="muted" style="margin:8px 0 0">Gasto = passagens (ida e volta) das viagens do cliente, pela data da passagem. Passagens "sem custo" vieram no extrato com valor R$ 0,00 (crédito), normalmente cobertas por vale-pedágio. Projeção = gasto até agora + média diária × dias que faltam no mês. O fechamento com o Sem Parar / Via Rondon é mensal, pela nota e boleto (abaixo, em Conciliação por fatura).</p>
-      ${cli.size ? [...cli.entries()].map(bloco).join('') : '<div class="vazio">Nenhum adiantamento nem passagem de viagem neste mês.</div>'}</div>`;
+        </div>`; };
+    semHTML = `<div class="cartao"><div class="pd-titulo"><h2>Controle semanal · ${esc(mesRot(mes))}</h2><span class="pd-rot">Revisão às sextas · aviso ao cliente até ${dataBR(avisoAte)}</span></div>
+      ${desatualizado ? `<p class="pd-erro" style="margin:8px 0 0;font-weight:600">Extrato desatualizado: última passagem importada em ${ultPass ? dataBR(ultPass) : '—'}. Importe o extrato desta semana.</p>` : ''}
+      ${cli.size ? [...cli.entries()].map(bloco).join('') : '<div class="vazio">Nenhum adiantamento nem passagem de viagem neste mês.</div>'}
+      <details class="pd-ajuda"><summary>Como ler</summary><p>Gasto = passagens de ida e volta das viagens do cliente, pela data da passagem. Projeção = gasto até agora + média diária × dias que faltam no mês. "Sem custo" = passagens que vieram no extrato com valor R$ 0,00. O fechamento com o Sem Parar é mensal, pela nota e boleto (seção Faturas do Sem Parar).</p></details></div>`;
   }
   tela.innerHTML = `
-    <div class="topo"><div><h1>Pedágios (Sem Parar)</h1><p class="sub">${esc(rot)} · reembolso pelo cliente = ida e volta das viagens que chegaram no período · demais lançamentos aparecem separados abaixo</p></div>
-      <div class="acoes">${op ? '<button class="btn prim" id="ped-imp">📥 Importar extrato do Sem Parar</button><input type="file" id="ped-arq" accept=".xlsx,.xls" hidden>' : ''}${op ? '<button class="btn" id="ped-nota">Lançar nota e boleto</button>' : ''}<a class="btn" href="#/financeiro/adiantamentos-clientes">Adiantamentos do cliente</a></div></div>
+    <div class="topo"><div><h1>Pedágios</h1><p class="sub">${esc(rot)}</p></div>
+      <div class="acoes">${op ? '<button class="btn prim" id="ped-imp">Importar extrato</button><input type="file" id="ped-arq" accept=".xlsx,.xls" hidden>' : ''}${op ? '<button class="btn" id="ped-nota">Lançar nota e boleto</button>' : ''}<a class="btn" href="#/financeiro/adiantamentos-clientes">Adiantamentos do cliente</a></div></div>
     <form class="filtros" id="ped-f"><label>Mês <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
       <label>ou de <input type="date" name="de" value="${modo === 'per' ? de : ''}"></label><label>até <input type="date" name="ate" value="${modo === 'per' ? ate : ''}"></label>
       <label>ou fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Ver</button></form>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
-      ${kpi(brl(totReemb), `pedágio das viagens (reembolsável) · ${porVia.size} viagem(ns)`, '#1E8E57')}${modo === 'mes' ? kpi(brl(totAd), 'adiantamento de pedágio recebido no mês') + kpi(brl(Math.abs(saldo)), saldo >= 0 ? 'sobra do adiantamento' : 'falta (a pedir ao cliente)', saldo >= 0 ? '#2BB673' : '#D64545') : ''}
-      ${kpi(brl(soma(susp)), `suspeitas (contestar com o Sem Parar) · ${susp.length}`, susp.length ? '#D64545' : '')}${ehF ? '' : kpi(brl(soma(semVia)), `passagens sem viagem · ${semVia.length}`, '#E2B93B') + kpi(brl(soma(taxas)), 'tarifas, multa e juros da conta', soma(taxas) > 0 ? '#E2B93B' : '')}</div>
+    <div class="cartao pd-resumo">
+      ${kpi(brl(totReemb), `pedágio das viagens · ${porVia.size} viagem(ns)`)}${modo === 'mes' ? kpi(brl(totAd), 'adiantamento recebido no mês') + kpi(brl(Math.abs(saldo)), saldo >= 0 ? 'sobra do adiantamento' : 'falta no adiantamento', saldo >= 0 ? '' : '#D64545') : ''}
+      ${susp.length ? kpi(brl(soma(susp)), `passagens suspeitas · ${susp.length}`, '#D64545') : ''}${ehF ? '' : kpi(brl(soma(semVia)), `passagens sem viagem · ${semVia.length}`) + kpi(brl(soma(taxas)), 'tarifas, multa e juros')}</div>
     ${semHTML}
     <div class="cartao"><h2>Reembolso pelo cliente · ${esc(rot)}</h2>
       ${clientes.length ? clientes.map(blocoCli).join('') : '<p class="muted">Nenhum pedágio ligado a viagens neste período.</p>'}
-      <p class="muted" style="margin:8px 0 0">O pedido entra em Contas a receber como <b>aguardando pagamento do cliente</b> até entrar o adiantamento de pedágio; aí o financeiro abate do adiantamento. Cada passagem só entra em um pedido: se você gerar por fechamento e depois pelo mês, o mês traz só o que ainda não foi pedido. Gere depois de importar o extrato que cobre o período inteiro.</p></div>
-    ${susp.length ? `<div class="cartao" style="border-left:5px solid #C62828"><h2>Contestar com o Sem Parar</h2><p class="muted">Mesma praça e sentido cobrados de novo no mesmo ciclo, sem passar no sentido contrário. Fora do reembolso do cliente.</p>
+      <details class="pd-ajuda"><summary>Como funciona</summary><p>O pedido entra em Contas a receber como aguardando pagamento do cliente até entrar o adiantamento de pedágio; então o financeiro abate do adiantamento. Cada passagem entra em um único pedido. Gere o pedido depois de importar o extrato que cobre o período inteiro.</p></details></div>
+    ${susp.length ? `<div class="cartao"><h2>Contestar com o Sem Parar</h2><p class="muted">Mesma praça e sentido cobrados de novo no mesmo ciclo, sem passar no sentido contrário. Fora do reembolso do cliente.</p>
       <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data/hora</th><th>Placa</th><th>Praça</th><th>Viagem</th><th class="num">Valor</th></tr></thead><tbody>${susp.map(p => `<tr><td>${dataHoraBR(p.data_hora)}</td><td>${esc(p.placa)}</td><td>${esc(p.praca || '')}</td><td>${esc(p.v?.numero || '')}</td><td class="num">${brl(deb(p))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
     <div class="cartao"><h2>Pedágio por viagem (ida e volta)</h2>${corrig.length ? `<p class="muted">${corrig.length} passagem(ns) de madrugada vieram no extrato com a <b>data do dia anterior</b>; o sistema corrigiu a data e ligou à viagem certa (o valor não muda). Clique na viagem para ver as passagens.</p>` : '<p class="muted">Clique na viagem para ver as passagens do ciclo.</p>'}${porVia.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Viagem</th><th>Placa</th><th>Saída</th><th>Chegada</th><th class="num">Ciclo</th><th>Situação</th><th class="num">Passagens</th><th class="num">Valor</th><th>Pedido</th><th>Observação</th></tr></thead><tbody>
       ${[...porVia.entries()].sort((a, b) => (a[1].v?.chegada_em || '').localeCompare(b[1].v?.chegada_em || '')).map(([vid, x]) => { const c = CIC[vid] || {}, longo = medH && Number(c.horas) > medH * 1.5, pr = reemb.find(p => p.viagem_id === vid && emPedido(p));
         return `<tr class="clicavel" data-ped="${vid}"><td><b>${esc(x.v?.numero || '')}</b></td><td>${esc(x.placa)}</td><td>${dataHoraBR(c.saida) || '—'}</td><td>${dataHoraBR(x.v?.chegada_em) || '—'}</td>
-          <td class="num">${c.horas != null ? String(c.horas).replace('.', ',') + ' h' : '—'}${longo ? ' <span class="tag amarelo">longo</span>' : ''}</td><td>${tagSt(ST_VIA, x.v?.status)}</td><td class="num">${x.n}</td><td class="num"><b>${brl(x.s)}</b></td>
+          <td class="num">${c.horas != null ? String(c.horas).replace('.', ',') + ' h' : '—'}${longo ? ' <span class="pd-alerta" style="font-size:12px">longo</span>' : ''}</td><td>${esc(ST_VIA[x.v?.status]?.[0] || x.v?.status || '')}</td><td class="num">${x.n}</td><td class="num"><b>${brl(x.s)}</b></td>
           <td>${pr ? esc(TIT[pr.reembolso_titulo_id].numero || '') : '<span class="muted">—</span>'}</td>
           <td style="max-width:320px">${longo ? `<span class="muted">${esc([c.canceladas ? 'Viagem cancelada/excluída no período: ' + c.canceladas : 'Nenhuma viagem cancelada no período', c.creare ? 'Creare: ' + c.creare : ''].filter(Boolean).join(' · '))}</span>` : ''}</td></tr>`; }).join('')}
-      <tr style="background:#F6EFDC"><td><b>Total</b></td><td></td><td></td><td></td><td></td><td></td><td class="num">${reemb.length}</td><td class="num"><b>${brl(totReemb)}</b></td><td></td><td></td></tr></tbody></table></div>` : '<div class="vazio">Nenhuma passagem ligada a viagem.</div>'}</div>
+      <tr class="pd-total"><td>Total</td><td></td><td></td><td></td><td></td><td></td><td class="num">${reemb.length}</td><td class="num"><b>${brl(totReemb)}</b></td><td></td><td></td></tr></tbody></table></div>` : '<div class="vazio">Nenhuma passagem ligada a viagem.</div>'}</div>
     <div class="cartao"${ehF ? ' hidden' : ''}><h2>Passagens sem viagem e encargos da conta</h2>
       ${porPlaca.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Placa</th><th>Tipo</th><th>Período</th><th class="num">Passagens</th><th class="num">Valor</th></tr></thead><tbody>
         ${[...porPlaca].sort((a, b) => b[1].s - a[1].s).map(([k, x]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(x.tipo || '—')}</td><td>${dataHoraBR(x.ini)} a ${dataHoraBR(x.fim)}</td><td class="num">${x.n}</td><td class="num">${brl(x.s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma passagem fora de viagem.</p>'}
@@ -177,36 +188,30 @@ rota('/operacao/pedagios', async tela => {
       <p class="muted" style="margin:6px 0 0">Passagens de carros de apoio, de caminhões antes do início da operação ou fora de um ciclo de viagem (chegada anterior → chegada) não são cobradas do cliente. Se aparecer passagem de caminhão de viagem aqui, confira se a viagem foi lançada e entregue no sistema.</p></div>
     ${fin && conc.length ? (() => {
       const reais = conc.filter(c => !c.nf);
-      const cor = c => !c.sf ? ['#EAF2F8', '#22628C', 'Aberta'] : /paga/i.test(c.sf.situacao || '') ? ['#E8F4EC', '#1E8E57', c.sf.situacao] : /vencid/i.test(c.sf.situacao || '') ? ['#FDECEA', '#C62828', c.sf.situacao] : ['#EAF2F8', '#22628C', c.sf.situacao || 'Em aberto'];
+      const cor = c => !c.sf ? ['', 'Aberta'] : /paga/i.test(c.sf.situacao || '') ? ['pd-ok', c.sf.situacao] : /vencid/i.test(c.sf.situacao || '') ? ['pd-erro', c.sf.situacao] : ['', c.sf.situacao || 'Em aberto'];
       const partes = c => [['Viagens do cliente', c.ped + c.pend + c.susp, '#22628C'], ['Passagens sem viagem', c.sem, '#DDA936'], ['Plano e tarifas', c.plano, '#8A9AA6'], ['Multa e juros', c.enc, '#B23B3B'], ['Saldo anterior', c.outros, '#6B4E9B']].filter(x => Math.abs(x[1]) > 0.004);
-      const barra = c => { const it = partes(c), t = it.reduce((a, x) => a + Math.max(0, x[1]), 0) || 1;
-        return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:#EEF2F4">${it.filter(x => x[1] > 0).map(x => `<div title="${x[0]}: ${brl(x[1])}" style="width:${(x[1] / t * 100).toFixed(2)}%;background:${x[2]}"></div>`).join('')}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:3px 14px;margin-top:6px;font-size:12px;color:#3C4650">${it.map(x => `<span style="white-space:nowrap"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${x[2]};margin-right:5px"></i>${x[0]} <b>${brl(x[1])}</b></span>`).join('')}</div>`; };
+      const barra = c => `<div style="font-size:12.5px;color:#3C4650;line-height:1.6">${partes(c).map(x => `<span style="white-space:nowrap;margin-right:12px">${x[0]} <b>${brl(x[1])}</b></span>`).join('')}</div>`;
       const abertas = reais.filter(c => !c.sf || !/paga/i.test(c.sf.situacao || '')), venc = reais.filter(c => c.sf && /vencid/i.test(c.sf.situacao || ''));
       const conferidas = reais.filter(c => c.sf), ok = conferidas.filter(c => Math.abs(Number(c.sf.total) - c.tot) <= 0.05);
       const valor = c => c.sf ? Number(c.sf.total) : c.tot;
-      return `<div class="cartao"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Faturas do Sem Parar</h2>
-          <span class="muted">Valores e situação do portal do Sem Parar, conferidos com o extrato importado</span></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:14px 0">
-          ${kpi(String(reais.length), 'faturas com passagens neste período')}
-          ${kpi(brl(abertas.reduce((a, c) => a + valor(c), 0)), `a pagar · ${abertas.length} fatura(s)`, '#22628C')}
-          ${kpi(brl(venc.reduce((a, c) => a + valor(c), 0)), `vencido · ${venc.length} fatura(s)`, venc.length ? '#C62828' : '')}
-          ${kpi(`${ok.length} de ${conferidas.length}`, 'faturas conferem com o extrato', ok.length === conferidas.length ? '#1E8E57' : '#DDA936')}</div>
-        <div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Fatura</th><th>Passagens</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th>Conferência</th><th style="min-width:300px">Composição</th><th>Conta a pagar</th></tr></thead><tbody>
+      const vTot = venc.reduce((a, c) => a + valor(c), 0);
+      return `<div class="cartao"><div class="pd-titulo"><h2>${venc.length ? `Sem Parar: ${brl(vTot)} vencidos` : 'Sem Parar: faturas em dia'}</h2><span class="pd-rot">Situação e valores do portal do Sem Parar</span></div>
+        <p class="pd-sub">A pagar ${brl(abertas.reduce((a, c) => a + valor(c), 0))} em ${abertas.length} fatura(s) · ${ok.length} de ${conferidas.length} conferem com o extrato importado</p>
+        <div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Fatura</th><th>Passagens</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th>Conferência</th><th style="min-width:280px">Composição</th><th>Conta a pagar</th></tr></thead><tbody>
         ${reais.map(c => { const k = cor(c), dif = c.sf ? c.tot - Number(c.sf.total) : 0;
           return `<tr><td data-r="Fatura">${c.fa === 'À Faturar' ? '<b>Próxima fatura</b><div class="muted" style="font-size:12px">ainda não emitida</div>' : `<b>${esc(c.fa)}</b>`}</td>
             <td data-r="Passagens" class="nowrap">${c.ini ? dataBR(c.ini.slice(0, 10)) + ' a ' + dataBR(c.fim.slice(0, 10)) : '<span class="muted">só encargos</span>'}</td>
             <td data-r="Vencimento" class="nowrap">${c.sf ? dataBR(c.sf.vencimento) : '—'}</td>
-            <td data-r="Situação"><span style="display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:600;background:${k[0]};color:${k[1]};white-space:nowrap">${esc(k[2])}</span></td>
+            <td data-r="Situação"><span class="pd-sit ${k[0]}">${esc(k[1])}</span></td>
             <td data-r="Valor" class="num"><b>${brl(valor(c))}</b></td>
-            <td data-r="Conferência">${!c.sf ? '<span class="muted">aguarda a emissão</span>' : Math.abs(dif) <= 0.05 ? '<span style="color:#1E8E57;font-weight:600">✓ Confere</span>'
-              : `<span style="color:#B7791F;font-weight:600">Diferença de ${brl(Math.abs(dif))}</span><div class="muted" style="font-size:12px">${dif < 0 ? 'extrato com lançamentos fora do período importado' : 'extrato maior que a fatura'}</div>`}</td>
+            <td data-r="Conferência">${!c.sf ? '<span class="muted">aguarda a emissão</span>' : Math.abs(dif) <= 0.05 ? '<span class="pd-ok">Confere</span>'
+              : `<span class="pd-alerta" style="font-weight:600">Diferença de ${brl(Math.abs(dif))}</span><div class="muted" style="font-size:12px">${dif < 0 ? 'extrato com lançamentos fora do período importado' : 'extrato maior que a fatura'}</div>`}</td>
             <td data-r="Composição">${barra(c)}</td>
-            <td data-r="Conta a pagar" class="nowrap">${PF[c.fa] ? `<a href="#/financeiro/pagar/ver/${PF[c.fa].titulo_id}" class="tag ${PF[c.fa].t?.status === 'pago' ? 'verde' : 'azul'}">${esc(PF[c.fa].t?.numero || PF[c.fa].numero || '')}${PF[c.fa].t?.status === 'pago' ? ' · paga' : ''}</a>${Math.abs(Number(PF[c.fa].valor_documento) - valor(c)) > 0.05 ? ` <span class="tag vermelho">nota ${brl(PF[c.fa].valor_documento)}</span>` : ''}`
+            <td data-r="Conta a pagar" class="nowrap">${PF[c.fa] ? `<a href="#/financeiro/pagar/ver/${PF[c.fa].titulo_id}" class="${PF[c.fa].t?.status === 'pago' ? 'pd-ok' : ''}">${esc(PF[c.fa].t?.numero || PF[c.fa].numero || '')}${PF[c.fa].t?.status === 'pago' ? ' · paga' : ''}</a>${Math.abs(Number(PF[c.fa].valor_documento) - valor(c)) > 0.05 ? ` <span class="pd-erro" style="font-size:12px">nota de ${brl(PF[c.fa].valor_documento)}</span>` : ''}`
               : c.fa === 'À Faturar' ? '<span class="muted">—</span>' : op ? `<button class="btn peq" data-lanfat="${esc(c.fa)}" data-tot="${c.sf ? c.sf.total : c.tot}" data-ini="${(c.ini || '').slice(0, 10)}">Lançar nota e boleto</button>` : '<span class="muted">não lançada</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
-        ${nfs.length ? `<div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#F6F7F8;font-size:13px;color:#3C4650"><b>Lançamentos do extrato sem fatura no portal:</b> ${nfs.map(c => `${esc(c.fa)} (${brl(c.tot)})`).join(', ')}. O Sem Parar não emitiu essas faturas; os valores não entram nos totais acima.</div>` : ''}
-        <p class="muted" style="margin:10px 0 0;font-size:12px">Composição = como o valor de cada fatura se divide: passagens das viagens do cliente, passagens sem viagem, plano e tarifas, multa e juros por atraso e saldo anterior. A situação e o valor vêm do portal do Sem Parar e são atualizados na importação semanal.</p></div>`; })() : ''}`;
+        ${nfs.length ? `<p class="pd-rot" style="margin-top:10px">Lançamentos do extrato sem fatura no portal: ${nfs.map(c => `${esc(c.fa)} (${brl(c.tot)})`).join(', ')}. O Sem Parar não emitiu essas faturas; os valores não entram nos totais.</p>` : ''}
+        <details class="pd-ajuda"><summary>Como ler</summary><p>Situação e valor vêm do portal do Sem Parar e são atualizados na importação semanal. Conferência compara o valor da fatura com a soma dos lançamentos do extrato. Composição mostra como o valor se divide entre passagens das viagens do cliente, passagens sem viagem, plano e tarifas, multa e juros e saldo anterior.</p></details></div>`; })() : ''}`;
   $$('[data-ped]', tela).forEach(tr => tr.onclick = () => pedModal(tr.dataset.ped));
   const lancarNota = async (fatura = '', tot = null, iniF = '') => {
     const [vs, ccs] = await Promise.all([api.listar('vinculos_comerciais', 'parte=eq.fornecedor&ativo=eq.true&descricao=ilike.*ped*g*&select=fornecedor_id,f:fornecedores(razao_social,nome_fantasia)').catch(() => []), centros().catch(() => [])]);
