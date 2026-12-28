@@ -97,15 +97,62 @@ rota('/operacao/pedagios', async tela => {
       ${gs.map(g => { const x = TIT[g]; return `<div style="margin:4px 0 0 12px">Já pedido: <a href="#/financeiro/receber/ver/${x.id}">${esc(x.numero || '')}</a> · ${esc(x.descricao || '')} · <b>${brl(soma(rs.filter(p => p.reembolso_titulo_id === g)))}</b> ${x.status === 'pago' ? '<span class="tag verde">Recebido</span>' : x.status === 'parcialmente_pago' ? '<span class="tag amarelo">Recebido em parte</span>' : '<span class="tag azul">Aguardando pagamento do cliente</span>'}</div>`; }).join('')}
       ${pend.length ? `<div style="margin:6px 0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">Ainda não pedido: <b>${brl(soma(pend))}</b> (${new Set(pend.map(p => p.viagem_id)).size} viagem(ns))
         ${fin ? `<button class="btn peq prim" data-reemb="${cid}">Gerar pedido de reembolso · ${esc(rot)}</button>` : '<span class="muted">o financeiro gera o pedido</span>'}</div>` : gs.length ? '' : ''}</div>`; };
+  // ---------- controle semanal e previsão do mês (por data da passagem, viagens do cliente) ----------
+  let semHTML = '';
+  const pfs = fats.length ? await api.listar('pedagio_faturas', `status=eq.lancada&fatura=in.(${fats.map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=fatura,numero,titulo_id,valor_documento,t:titulos(numero,status)`).catch(() => []) : [];
+  const PF = Object.fromEntries(pfs.map(x => [x.fatura, x]));
+  if (modo === 'mes') {
+    const fimMes = fimD, hoje = hojeISO(), ultDia = hoje < fimMes ? (hoje < iniD ? iniD : hoje) : fimMes;
+    const [pm, ult] = await Promise.all([
+      api.listar('pedagio_passagens', `data_hora=gte.${ini}&data_hora=lt.${fim}&tipo_uso=eq.PASSAGENS&suspeita=eq.false&viagem_id=not.is.null&select=valor,debito_credito,data_hora,data_hora_ajustada,v:viagens(cliente_id,cl:clientes(nome))&limit=10000`).catch(() => []),
+      api.listar('pedagio_passagens', 'select=data_hora,importado_em&order=data_hora.desc&limit=1').catch(() => [])]);
+    const ultPass = ult[0]?.data_hora?.slice(0, 10), ultImp = ult[0]?.importado_em;
+    const dRot = d => d.slice(8, 10) + '/' + d.slice(5, 7), addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+    const sexta = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (5 - w + 7) % 7); return f > fimMes ? fimMes : f; };
+    const semanas = []; for (let d = iniD; d <= fimMes; d = addD(sexta(d), 1)) semanas.push([d, sexta(d)]);
+    const cli = new Map(); ads.forEach(a => { const c = cli.get(a.cliente_id) || { nome: a.cliente_nome, ad: 0, dep: [] }; c.ad += Number(a.valor); c.dep.push(a); cli.set(a.cliente_id, c); });
+    pm.forEach(p => { const id = p.v?.cliente_id; if (!id) return; const c = cli.get(id) || { nome: p.v.cl?.nome, ad: 0, dep: [] }; (c.ps ||= []).push(p); cli.set(id, c); });
+    const diasMes = (Date.parse(fimMes) - Date.parse(iniD)) / 864e5 + 1, decorr = Math.max(1, (Date.parse((ultPass && ultPass < ultDia ? (ultPass < iniD ? iniD : ultPass) : ultDia)) - Date.parse(iniD)) / 864e5 + 1);
+    const avisoAte = addD(fimMes, -20), desatualizado = !ultPass || ultPass < addD(hoje, -7);
+    const bloco = ([cid, c]) => {
+      const ps2 = c.ps || [], val = p => (p.debito_credito === 'CR' ? -1 : 1) * Number(p.valor), dia = p => (p.data_hora_ajustada || p.data_hora).slice(0, 10);
+      const gasto = ps2.reduce((a, p) => a + val(p), 0), media = gasto / decorr, proj = ultDia >= fimMes ? gasto : gasto + media * Math.max(0, diasMes - decorr), dif = c.ad - proj;
+      let acum = 0; const ws = semanas.map(([a, b]) => { const sp = ps2.filter(p => dia(p) >= a && dia(p) <= b), v = sp.reduce((t, p) => t + val(p), 0); acum += v; return { a, b, n: sp.length, v, acum, fut: a > ultDia }; });
+      const maxV = Math.max(1, ...ws.map(w => w.v)), pct = x => c.ad > 0 ? Math.min(100, x / c.ad * 100) : 0;
+      const st = !c.ad ? ['Sem adiantamento registrado no mês', '#B7791F', 'Registre o depósito do cliente em Adiantamentos do cliente.']
+        : dif >= 0 ? ['Dentro da previsão', '#1E8E57', `Projeção de ${brl(proj)} para o mês: sobra estimada de ${brl(dif)}.`]
+        : ['Projeção acima do adiantamento', '#C62828', `Projeção de ${brl(proj)} para o mês: faltam ${brl(-dif)}. ${hoje <= avisoAte ? `Avise o cliente até <b>${dataBR(avisoAte)}</b> (20 dias antes do fim do mês).` : `<b>O prazo de aviso ao cliente (${dataBR(avisoAte)}) já passou.</b>`}`];
+      return `<div style="padding:10px 0;border-bottom:1px solid #EEF0F1"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><h3 style="margin:0">${esc(c.nome || 'Cliente')}</h3>
+          <span class="tag" style="background:${st[1]};color:#fff">${st[0]}</span></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0">
+          ${kpi(brl(c.ad), `adiantado no mês${c.dep.length > 1 ? ` (${c.dep.length} depósitos)` : ''}`, '#22628C')}${kpi(brl(gasto), `gasto até ${dataBR(ultPass && ultPass < ultDia ? ultPass : ultDia)} · ${ps2.length} passagens`, '#DDA936')}
+          ${kpi(brl(media), 'média por dia')}${kpi(brl(proj), 'projeção para o fim do mês', st[1])}${c.ad ? kpi(brl(Math.abs(dif)), dif >= 0 ? 'sobra estimada' : 'falta estimada', dif >= 0 ? '#1E8E57' : '#C62828') : ''}</div>
+        ${c.ad ? `<div style="margin:4px 0 12px"><div class="muted" style="font-size:12px;margin-bottom:4px">Uso do adiantamento</div>
+          <div style="position:relative;height:26px;background:#EEF2F4;border-radius:6px;overflow:hidden">
+            <div style="position:absolute;inset:0 auto 0 0;width:${pct(gasto)}%;background:#22628C"></div>
+            <div style="position:absolute;top:0;bottom:0;left:${pct(gasto)}%;width:${Math.max(0, pct(proj) - pct(gasto))}%;background:repeating-linear-gradient(45deg,#9DB9CF,#9DB9CF 6px,#C7D7E3 6px,#C7D7E3 12px)"></div>
+            <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:12px;font-weight:700;color:#10324A"><span>Gasto ${brl(gasto)} (${(gasto / c.ad * 100).toFixed(0)}%)</span><span>Projeção ${brl(proj)} (${(proj / c.ad * 100).toFixed(0)}%)</span></div></div></div>` : ''}
+        <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Semana (sáb. a sex.)</th><th class="num">Passagens</th><th style="width:38%">Gasto na semana</th><th class="num">Acumulado</th>${c.ad ? '<th class="num">% do adiantamento</th>' : ''}</tr></thead><tbody>
+          ${ws.map(w => `<tr${w.fut ? ' class="muted"' : ''}><td class="nowrap">${dRot(w.a)} a ${dRot(w.b)}${w.b === sexta(w.b) && new Date(w.b + 'T12:00:00Z').getUTCDay() === 5 ? ' <span class="muted">(sex.)</span>' : ''}</td><td class="num">${w.fut ? '—' : w.n}</td>
+            <td>${w.fut ? '<span class="muted">a vir</span>' : `<div style="display:flex;align-items:center;gap:8px"><div style="height:14px;width:${Math.max(2, w.v / maxV * 100)}%;max-width:70%;background:#DDA936;border-radius:3px"></div><b style="font-size:12px">${brl(w.v)}</b></div>`}</td>
+            <td class="num">${w.fut ? '—' : brl(w.acum)}</td>${c.ad ? `<td class="num">${w.fut ? '—' : (w.acum / c.ad * 100).toFixed(0) + '%'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+        <p style="margin:8px 0 0;color:${st[1]}">${st[2]}</p></div>`; };
+    semHTML = `<div class="cartao" style="border-left:5px solid #22628C"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><h2 style="margin:0">Controle semanal e previsão do mês · ${esc(mesRot(mes))}</h2>
+        <span class="muted">Revisão toda sexta-feira · aviso ao cliente até ${dataBR(avisoAte)}</span></div>
+      ${desatualizado ? `<div style="margin:10px 0;padding:8px 12px;background:#FDECEA;border-radius:6px;color:#8E1B1B"><b>Extrato desatualizado:</b> a última passagem importada é de ${ultPass ? dataBR(ultPass) : '—'}${ultImp ? ` (importado em ${dataBR(ultImp)})` : ''}. Importe o extrato do Sem Parar desta semana para o controle e a projeção ficarem corretos.</div>` : ''}
+      <p class="muted" style="margin:8px 0 0">Gasto = passagens (ida e volta) das viagens do cliente, pela data da passagem. Projeção = gasto até agora + média diária × dias que faltam no mês. O fechamento com o Sem Parar / Via Rondon é mensal, pela nota e boleto (abaixo, em Conciliação por fatura).</p>
+      ${cli.size ? [...cli.entries()].map(bloco).join('') : '<div class="vazio">Nenhum adiantamento nem passagem de viagem neste mês.</div>'}</div>`;
+  }
   tela.innerHTML = `
     <div class="topo"><div><h1>Pedágios (Sem Parar)</h1><p class="sub">${esc(rot)} · reembolso pelo cliente = ida e volta das viagens que chegaram no período · o resto é custo da Verbo</p></div>
-      <div class="acoes">${op ? '<button class="btn prim" id="ped-imp">📥 Importar extrato do Sem Parar</button><input type="file" id="ped-arq" accept=".xlsx,.xls" hidden>' : ''}<a class="btn" href="#/financeiro/adiantamentos-clientes">Adiantamentos do cliente</a></div></div>
+      <div class="acoes">${op ? '<button class="btn prim" id="ped-imp">📥 Importar extrato do Sem Parar</button><input type="file" id="ped-arq" accept=".xlsx,.xls" hidden>' : ''}${op ? '<button class="btn" id="ped-nota">Lançar nota e boleto</button>' : ''}<a class="btn" href="#/financeiro/adiantamentos-clientes">Adiantamentos do cliente</a></div></div>
     <form class="filtros" id="ped-f"><label>Mês <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
       <label>ou de <input type="date" name="de" value="${modo === 'per' ? de : ''}"></label><label>até <input type="date" name="ate" value="${modo === 'per' ? ate : ''}"></label>
       <label>ou fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Ver</button></form>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
       ${kpi(brl(totReemb), `pedágio das viagens (reembolsável) · ${porVia.size} viagem(ns)`, '#1E8E57')}${modo === 'mes' ? kpi(brl(totAd), 'adiantamento de pedágio recebido no mês') + kpi(brl(Math.abs(saldo)), saldo >= 0 ? 'sobra do adiantamento' : 'falta (a pedir ao cliente)', saldo >= 0 ? '#2BB673' : '#D64545') : ''}
       ${kpi(brl(soma(susp)), `suspeitas (contestar com o Sem Parar) · ${susp.length}`, susp.length ? '#D64545' : '')}${ehF ? '' : kpi(brl(soma(semVia)), `passagens sem viagem (custo Verbo) · ${semVia.length}`, '#E2B93B') + kpi(brl(soma(taxas)), 'tarifas, multa e juros da conta (custo Verbo)', soma(taxas) > 0 ? '#E2B93B' : '')}</div>
+    ${semHTML}
     <div class="cartao"><h2>Reembolso pelo cliente · ${esc(rot)}</h2>
       ${clientes.length ? clientes.map(blocoCli).join('') : '<p class="muted">Nenhum pedágio ligado a viagens neste período.</p>'}
       <p class="muted" style="margin:8px 0 0">O pedido entra em Contas a receber como <b>aguardando pagamento do cliente</b> até entrar o adiantamento de pedágio; aí o financeiro abate do adiantamento. Cada passagem só entra em um pedido: se você gerar por fechamento e depois pelo mês, o mês traz só o que ainda não foi pedido. Gere depois de importar o extrato que cobre o período inteiro.</p></div>
@@ -125,13 +172,41 @@ rota('/operacao/pedagios', async tela => {
       <p class="muted" style="margin:6px 0 0">Passagens de carros de apoio, de caminhões antes do início da operação ou fora de um ciclo de viagem (chegada anterior → chegada) não são cobradas do cliente. Se aparecer passagem de caminhão de viagem aqui, confira se a viagem foi lançada e entregue no sistema.</p></div>
     ${fin && conc.length ? `<div class="cartao"><h2>Conciliação por fatura do Sem Parar <span class="tag azul">interno</span></h2>
       <p class="muted">Cada fatura inteira (não só o período da tela), separada entre o que é repassado ao cliente e o que é custo da Verbo. O cliente paga por fechamento, abatendo do adiantamento; o Sem Parar é pago por fatura. O que liga os dois é cada passagem.</p>
-      <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Fatura</th><th>Passagens de</th><th class="num">Total da fatura</th><th class="num">Cliente: já pedido</th><th>Pedido(s)</th><th class="num">Cliente: falta pedir</th><th class="num">Contestar (suspeitas)</th><th class="num">Custo Verbo: sem viagem</th><th class="num">Plano / tarifas</th><th class="num">Multa e juros (atraso)</th><th class="num">Saldo anterior (outros débitos)</th></tr></thead><tbody>
+      <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Fatura</th><th>Passagens de</th><th class="num">Total da fatura</th><th class="num">Cliente: já pedido</th><th>Pedido(s)</th><th class="num">Cliente: falta pedir</th><th class="num">Contestar (suspeitas)</th><th class="num">Custo Verbo: sem viagem</th><th class="num">Plano / tarifas</th><th class="num">Multa e juros (atraso)</th><th class="num">Saldo anterior (outros débitos)</th><th>Nota e boleto</th></tr></thead><tbody>
       ${conc.map(c => `<tr><td><b>${esc(c.fa)}</b>${c.fa === 'À Faturar' ? ' <span class="tag amarelo">ainda sem fatura</span>' : ''}</td><td class="nowrap">${c.ini ? dataBR(c.ini.slice(0, 10)) + ' a ' + dataBR(c.fim.slice(0, 10)) : '<span class="muted">só encargos</span>'}</td><td class="num"><b>${brl(c.tot)}</b></td>
         <td class="num">${c.ped ? brl(c.ped) : '—'}</td><td>${esc(c.pedidos || '')}</td><td class="num">${c.pend ? `<b style="color:#B7791F">${brl(c.pend)}</b>` : '—'}</td><td class="num">${c.susp ? `<b style="color:#C62828">${brl(c.susp)}</b>` : '—'}</td>
-        <td class="num">${c.sem ? brl(c.sem) : '—'}</td><td class="num">${c.plano ? brl(c.plano) : '—'}</td><td class="num">${c.enc ? `<b style="color:#C62828">${brl(c.enc)}</b>` : '—'}</td><td class="num">${c.outros ? brl(c.outros) : '—'}</td></tr>`).join('')}
-      <tr style="background:#F6EFDC"><td><b>Total</b></td><td></td><td class="num"><b>${brl(cs('tot'))}</b></td><td class="num">${brl(cs('ped'))}</td><td></td><td class="num">${brl(cs('pend'))}</td><td class="num">${brl(cs('susp'))}</td><td class="num">${brl(cs('sem'))}</td><td class="num">${brl(cs('plano'))}</td><td class="num">${brl(cs('enc'))}</td><td class="num">${brl(cs('outros'))}</td></tr></tbody></table></div>
+        <td class="num">${c.sem ? brl(c.sem) : '—'}</td><td class="num">${c.plano ? brl(c.plano) : '—'}</td><td class="num">${c.enc ? `<b style="color:#C62828">${brl(c.enc)}</b>` : '—'}</td><td class="num">${c.outros ? brl(c.outros) : '—'}</td>
+        <td class="nowrap">${PF[c.fa] ? `<a href="#/financeiro/pagar/ver/${PF[c.fa].titulo_id}" class="tag ${PF[c.fa].t?.status === 'pago' ? 'verde' : 'azul'}">${esc(PF[c.fa].t?.numero || PF[c.fa].numero || '')} · ${brl(PF[c.fa].valor_documento)}${PF[c.fa].t?.status === 'pago' ? ' · pago' : ''}</a>${Math.abs(Number(PF[c.fa].valor_documento) - c.tot) > 0.05 ? ` <span class="tag vermelho" title="Diferença entre a nota e as passagens importadas">dif. ${brl(Number(PF[c.fa].valor_documento) - c.tot)}</span>` : ''}`
+          : c.fa === 'À Faturar' ? '<span class="muted">aguardando fatura</span>' : op ? `<button class="btn peq" data-lanfat="${esc(c.fa)}" data-tot="${c.tot}" data-ini="${(c.ini || '').slice(0, 10)}">Lançar</button>` : '—'}</td></tr>`).join('')}
+      <tr style="background:#F6EFDC"><td><b>Total</b></td><td></td><td class="num"><b>${brl(cs('tot'))}</b></td><td class="num">${brl(cs('ped'))}</td><td></td><td class="num">${brl(cs('pend'))}</td><td class="num">${brl(cs('susp'))}</td><td class="num">${brl(cs('sem'))}</td><td class="num">${brl(cs('plano'))}</td><td class="num">${brl(cs('enc'))}</td><td class="num">${brl(cs('outros'))}</td><td></td></tr></tbody></table></div>
       <p class="muted" style="margin:6px 0 0"><b>Cliente</b> = passagens de ida e volta das viagens (já pedido no reembolso ou ainda a pedir). <b>Custo da Verbo</b> = passagens sem viagem, plano e tarifas, e multa/juros por atraso. <b>Saldo anterior</b> = valor de fatura anterior cobrado de novo (confira se já foi pago, para não pagar duas vezes).${cs('enc') > 0 ? ` <b style="color:#C62828">Multa e juros por atraso: ${brl(cs('enc'))}, custo que não dá para repassar ao cliente.</b>` : ''}</p></div>` : ''}`;
   $$('[data-ped]', tela).forEach(tr => tr.onclick = () => pedModal(tr.dataset.ped));
+  const lancarNota = async (fatura = '', tot = null, iniF = '') => {
+    const [vs, ccs] = await Promise.all([api.listar('vinculos_comerciais', 'parte=eq.fornecedor&ativo=eq.true&descricao=ilike.*ped*g*&select=fornecedor_id,f:fornecedores(razao_social,nome_fantasia)').catch(() => []), centros().catch(() => [])]);
+    const fs = [...new Map(vs.map(v => [v.fornecedor_id, v.f?.nome_fantasia || v.f?.razao_social])).entries()];
+    if (!fs.length) return aviso('Nenhum fornecedor com vínculo de pedágio. Cadastre o fornecedor (ex.: Via Rondon) e crie o vínculo "Pedágio" no cadastro dele.', true);
+    const comp = (iniF || hojeISO()).slice(0, 7);
+    const r = await modal(`<form><h2>Lançar nota e boleto de pedágio</h2>${fatura ? `<p>Fatura <b>${esc(fatura)}</b> · passagens importadas: <b>${brl(tot)}</b></p>` : '<p class="muted">Para fornecedor sem extrato importado (ex.: Via Rondon), informe a referência da fatura, se houver.</p>'}<div class="form">
+      <label class="campo">Fornecedor<select name="fornecedor_id">${fs.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('')}</select></label>
+      <label class="campo">Fatura / referência<input name="fatura" value="${esc(fatura)}" ${fatura ? 'readonly' : ''}></label>
+      <label class="campo">Competência<input type="month" name="competencia" value="${comp}" required></label>
+      <label class="campo">Nº da nota fiscal<input name="documento" required></label>
+      <label class="campo">Valor da nota / boleto (R$)<input type="number" step="0.01" min="0.01" name="valor" value="${tot != null ? Number(tot).toFixed(2) : ''}" required></label>
+      <label class="campo">Vencimento do boleto<input type="date" name="vencimento" required></label>
+      <label class="campo">Centro de custo<select name="centro_custo_id" required>${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, 'Selecione…')}</select></label>
+      <label class="campo largo">Observação<input name="observacao"></label>
+      <label class="campo largo">Nota fiscal e boleto (PDF)<input type="file" name="arquivos" accept="application/pdf,image/*" multiple required></label></div>
+      <p class="muted">Gera a conta a pagar para o financeiro. Se o valor da nota for diferente das passagens importadas, a diferença fica marcada na conciliação para conferência.</p>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Lançar e enviar ao financeiro</button></div></form>`,
+      { validar: d => !d.arquivos?.length ? 'Anexe a nota fiscal e o boleto.' : null });
+    if (!r) return;
+    try { const res = await api.rpc('pedagio_fatura_lancar', { p: { ...r, competencia: r.competencia + '-01', arquivos: undefined } });
+      await anexar('titulo', res.titulo_id, r.arquivos, 'Nota fiscal e boleto de pedágio').catch(() => {});
+      const dif = res.valor_passagens != null ? Number(r.valor) - Number(res.valor_passagens) : null;
+      aviso(`Conta a pagar criada e enviada ao financeiro.${dif != null && Math.abs(dif) > 0.05 ? ` Atenção: a nota difere das passagens importadas em ${brl(dif)}.` : ''}`); navegar();
+    } catch (err) { falha(err); } };
+  $('#ped-nota')?.addEventListener('click', () => lancarNota());
+  $$('[data-lanfat]', tela).forEach(b => b.onclick = () => lancarNota(b.dataset.lanfat, Number(b.dataset.tot), b.dataset.ini));
   const fm = $('#ped-f');
   fm.onsubmit = e => { e.preventDefault(); const f = e.target;
     if (f.fech.value) return void (location.hash = '#/operacao/pedagios?fech=' + f.fech.value);
