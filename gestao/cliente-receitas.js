@@ -99,7 +99,7 @@ rota('/operacao/pedagios', async tela => {
   const saldo = totAd - totReemb, ehF = modo === 'fech';
   // conciliação por fatura do Sem Parar (interno): todas as linhas das faturas que aparecem no período
   const fats = [...new Set(ps.map(p => p.fatura).filter(Boolean))], FL = [];
-  for (let k = 0; k < fats.length; k += 20) FL.push(...await pedTodos(`fatura=in.(${fats.slice(k, k + 20).map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=id,fatura,tipo_uso,valor,debito_credito,viagem_id,suspeita,reembolso_titulo_id,data_hora&order=id`).catch(() => []));
+  for (let k = 0; k < fats.length; k += 20) FL.push(...await pedTodos(`fatura=in.(${fats.slice(k, k + 20).map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=id,fatura,tipo_uso,tipo_veiculo,valor,debito_credito,viagem_id,suspeita,reembolso_titulo_id,data_hora&order=id`).catch(() => []));
   const tids2 = [...new Set(FL.map(p => p.reembolso_titulo_id).filter(x => x && !TIT[x]))];
   if (tids2.length) (await api.listar('titulos', `id=in.(${tids2.join(',')})&select=id,numero,status,valor_total,descricao`).catch(() => [])).forEach(x => { TIT[x.id] = x; });
   const ENC = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'];
