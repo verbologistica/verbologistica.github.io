@@ -148,7 +148,7 @@ async function pedResumo(tela, aba, mes) {
     <div class="cartao pd-resumo">
       ${met(brl(totAd), `adiantamento do cliente no mês${ads.length ? ' · ' + esc([...new Set(ads.map(a => a.cliente_nome).filter(Boolean))].join(', ')) : ''}`)}
       ${met(brl(comp), `comprometido em pedágios de caminhão${dadosAte ? ' até ' + dataBR(dadosAte) : ''} · ${cam.length} passagens`)}
-      ${met(brl(saldo), saldo >= 0 ? 'saldo disponível do adiantamento' : 'já passou do adiantamento', saldo < 0 ? 'erro' : '')}
+      ${totAd ? met(brl(saldo), saldo >= 0 ? 'saldo disponível do adiantamento' : 'já passou do adiantamento', saldo < 0 ? 'erro' : '') : met('—', 'saldo do adiantamento · nenhum adiantamento registrado', 'alerta')}
       ${met(brl(prev), `previsão de gasto até ${dataBR(fimMes)}`, dif < 0 && totAd ? 'erro' : '')}</div>
     <div class="cartao">
       <p class="${st[0]}" style="margin:0 0 4px;font-weight:600">${st[1]}</p>
