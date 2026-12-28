@@ -102,16 +102,19 @@ const pedTopo = (aba, mes, op) => `
 // ---------- guias "Controle semanal" e "Fechamento do mês" ----------
 // Semanal: só passagens de CAMINHÃO (data da passagem, horário de Brasília) contra o adiantamento de pedágio do mês.
 // Mensal: tudo que o Sem Parar lançou no mês (caminhão, passeio, tarifas, encargos), para o financeiro.
-async function pedResumo(tela, aba, mes) {
+async function pedResumo(tela, aba, mes, de = '', ate = '') {
   pdEstilo();
   const op = tem('administrador', 'operacao', 'financeiro');
   const addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-  const iniD = mes, fimMes = addD(mesFim(mes), -1);
-  const ini = new Date(iniD + 'T00:00:00-03:00').toISOString(), fim = new Date(mesFim(mes) + 'T00:00:00-03:00').toISOString();
+  const per = !!(de && ate && ate >= de);
+  const iniD = per ? de : mes, fimMes = per ? ate : addD(mesFim(mes), -1);
+  const ini = new Date(iniD + 'T00:00:00-03:00').toISOString(), fim = new Date(addD(fimMes, 1) + 'T00:00:00-03:00').toISOString();
+  const comps = []; for (let m = iniD.slice(0, 7) + '-01'; m <= fimMes; m = mesFim(m)) comps.push(m);
+  const rotP = per ? `${dataBR(iniD)} a ${dataBR(fimMes)}` : mesRot(mes);
   await api.rpc('pedagio_vincular').catch(() => null);
   const [ps, ads, ult, sfs] = await Promise.all([
     pedTodos(`data_hora=gte.${ini}&data_hora=lt.${fim}&select=id,data_hora,placa,tipo_veiculo,tipo_uso,valor,debito_credito,fatura,viagem_id&order=data_hora,id`),
-    api.listar('v_cliente_adiantamentos', `tipo=eq.pedagio&competencia=eq.${mes}&cancelado_em=is.null`).catch(() => []),
+    api.listar('v_cliente_adiantamentos', `tipo=eq.pedagio&competencia=in.(${comps.join(',')})&cancelado_em=is.null`).catch(() => []),
     api.listar('pedagio_passagens', 'tipo_uso=eq.PASSAGENS&select=data_hora,importado_em&order=data_hora.desc&limit=1').catch(() => []),
     api.listar('sem_parar_faturas', 'select=*').catch(() => [])]);
   const SF = Object.fromEntries(sfs.map(f => [f.numero, f])), temSF = sfs.length > 0;
@@ -141,12 +144,12 @@ async function pedResumo(tela, aba, mes) {
       const diasPrev = !dadosAte ? 0 : Math.max(0, (Date.parse(b) - Date.parse(a > dadosAte ? a : addD(dadosAte, 1))) / 864e5 + 1), pv = dadosAte && dadosAte < fimMes ? media * diasPrev : 0;
       acum += v + pv; return { a, b, n: sp.length, z: sp.filter(p => !Number(p.valor)).length, v, pv, acum }; });
     const maxW = Math.max(1, ...ws.map(w => w.v + w.pv)), dR = d => d.slice(8, 10) + '/' + d.slice(5, 7);
-    const st = !totAd ? ['pd-alerta', `Nenhum adiantamento de pedágio registrado para ${mesRot(mes)}. Registre o depósito do cliente em Adiantamentos do cliente.`]
-      : dif >= 0 ? ['pd-ok', `A previsão cabe no adiantamento: sobra prevista de ${brl(dif)} no fim do mês.`]
+    const st = !totAd ? ['pd-alerta', `Nenhum adiantamento de pedágio registrado para ${per ? 'os meses do período' : mesRot(mes)}. Registre o depósito do cliente em Adiantamentos do cliente.`]
+      : dif >= 0 ? ['pd-ok', `A previsão cabe no adiantamento: sobra prevista de ${brl(dif)} no fim do ${per ? 'período' : 'mês'}.`]
       : ['pd-erro', `A previsão passa do adiantamento em ${brl(-dif)}. ${hoje <= avisoAte ? `Avisar o cliente até ${dataBR(avisoAte)}.` : `O prazo de aviso ao cliente (${dataBR(avisoAte)}) já passou.`}`];
     corpo = `
     <div class="cartao pd-resumo">
-      ${met(brl(totAd), `adiantamento do cliente no mês${ads.length ? ' · ' + esc([...new Set(ads.map(a => a.cliente_nome).filter(Boolean))].join(', ')) : ''}`)}
+      ${met(brl(totAd), `adiantamento do cliente ${per ? 'nos meses do período' : 'no mês'}${ads.length ? ' · ' + esc([...new Set(ads.map(a => a.cliente_nome).filter(Boolean))].join(', ')) : ''}`)}
       ${met(brl(comp), `comprometido em pedágios de caminhão${dadosAte ? ' até ' + dataBR(dadosAte) : ''} · ${cam.length} passagens`)}
       ${totAd ? met(brl(saldo), saldo >= 0 ? 'saldo disponível do adiantamento' : 'já passou do adiantamento', saldo < 0 ? 'erro' : '') : met('—', 'saldo do adiantamento · nenhum adiantamento registrado', 'alerta')}
       ${met(brl(prev), `previsão de gasto até ${dataBR(fimMes)}`, dif < 0 && totAd ? 'erro' : '')}</div>
@@ -161,9 +164,9 @@ async function pedResumo(tela, aba, mes) {
           <div title="Lançado" style="width:100%;max-width:90px;height:${w.v / maxW * 140}px;background:#2F5D7C"></div></div>`).join('')}</div>
       <div style="display:flex;gap:14px;padding:6px 4px 0">${ws.map(w => `<div style="flex:1;text-align:center" class="pd-rot">${dR(w.a)} a ${dR(w.b)}</div>`).join('')}</div>
       <p class="pd-rot" style="margin:8px 0 18px"><i style="display:inline-block;width:10px;height:10px;background:#2F5D7C;margin-right:5px"></i>lançado no extrato <i style="display:inline-block;width:10px;height:10px;background:#C9D6E0;margin:0 5px 0 14px"></i>previsto</p>
-      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Semana</th><th class="num">Passagens</th><th class="num">Lançado</th><th class="num">Previsto</th><th class="num">Acumulado no mês</th><th class="num">Saldo do adiantamento</th></tr></thead><tbody>
+      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Semana</th><th class="num">Passagens</th><th class="num">Lançado</th><th class="num">Previsto</th><th class="num">Acumulado</th><th class="num">Saldo do adiantamento</th></tr></thead><tbody>
         ${ws.map(w => `<tr><td>${dR(w.a)} a ${dR(w.b)}${w.z ? `<div class="pd-alerta" style="font-size:12px">${w.z} passagem(ns) vieram sem valor no extrato</div>` : ''}</td><td class="num">${w.n || '—'}</td><td class="num">${w.n ? brl(w.v) : '—'}</td><td class="num">${w.pv ? brl(w.pv) : '—'}</td><td class="num">${brl(w.acum)}</td><td class="num ${totAd && totAd - w.acum < 0 ? 'pd-erro' : ''}">${totAd ? brl(totAd - w.acum) : '—'}</td></tr>`).join('')}
-        <tr class="pd-total"><td>Total do mês</td><td class="num">${cam.length}</td><td class="num">${brl(comp)}</td><td class="num">${brl(prev - comp)}</td><td class="num">${brl(prev)}</td><td class="num ${totAd && dif < 0 ? 'pd-erro' : ''}">${totAd ? brl(dif) : '—'}</td></tr></tbody></table></div>
+        <tr class="pd-total"><td>Total ${per ? 'do período' : 'do mês'}</td><td class="num">${cam.length}</td><td class="num">${brl(comp)}</td><td class="num">${brl(prev - comp)}</td><td class="num">${brl(prev)}</td><td class="num ${totAd && dif < 0 ? 'pd-erro' : ''}">${totAd ? brl(dif) : '—'}</td></tr></tbody></table></div>
       <details class="pd-ajuda"><summary>Como ler</summary><p>Entram só passagens de caminhão, pela data da passagem. Veículos de passeio, tarifas e encargos ficam no Fechamento do mês. A previsão soma ao que já foi lançado o ritmo diário dos últimos 7 dias do extrato, multiplicado pelos dias que faltam no mês. A revisão é feita às sextas-feiras, depois de importar o extrato da semana.</p></details></div>`;
   } else {
     const ENC = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'], outrasL = L.filter(p => !ehPass(p));
@@ -184,24 +187,30 @@ async function pedResumo(tela, aba, mes) {
     const vCam = soma(cam), vPas = soma(pas), vOut = tot - vCam - vPas;
     corpo = `
     <div class="cartao pd-resumo">
-      ${met(brl(tot), `total de pedágios em ${mesRot(mes)}`)}${met(brl(vCam), `caminhões · ${cam.length} passagens`)}${met(brl(vPas), `veículos de passeio · ${pas.length} passagens`)}${met(brl(vOut), 'mensalidade, tarifas e encargos')}</div>
+      ${met(brl(tot), `total de pedágios · ${rotP}`)}${met(brl(vCam), `caminhões · ${cam.length} passagens`)}${met(brl(vPas), `veículos de passeio · ${pas.length} passagens`)}${met(brl(vOut), 'mensalidade, tarifas e encargos')}</div>
     <div class="cartao">
-      <div class="pd-titulo"><h2>Composição do mês</h2><span class="pd-rot">Lançamentos do Sem Parar com data em ${mesRot(mes)}${ultPass ? ` · extrato até ${dataBR(ultPass)}` : ''}</span></div>
+      <div class="pd-titulo"><h2>Composição ${per ? 'do período' : 'do mês'}</h2><span class="pd-rot">Lançamentos do Sem Parar com data em ${rotP}${ultPass ? ` · extrato até ${dataBR(ultPass)}` : ''}</span></div>
       <div class="tabela-wrap" style="margin-top:12px"><table class="tabela"><thead><tr><th>Categoria</th><th class="num">Lançamentos</th><th class="num">Valor</th><th class="num">% do total</th><th style="width:34%"></th></tr></thead><tbody>
         ${cats.map(c => `<tr><td>${c.t}</td><td class="num">${c.n}</td><td class="num">${brl(c.v)}</td><td class="num">${tot ? (c.v / tot * 100).toFixed(1).replace('.', ',') + '%' : '—'}</td><td><div style="height:10px;width:${Math.abs(c.v) / maxC * 100}%;background:${c.v < 0 ? '#A9BFCF' : '#2F5D7C'}"></div></td></tr>`).join('')}
-        <tr class="pd-total"><td>Total do mês</td><td class="num">${L.length}</td><td class="num">${brl(tot)}</td><td class="num">100%</td><td></td></tr></tbody></table></div>
+        <tr class="pd-total"><td>Total ${per ? 'do período' : 'do mês'}</td><td class="num">${L.length}</td><td class="num">${brl(tot)}</td><td class="num">100%</td><td></td></tr></tbody></table></div>
       ${fora.length ? `<p class="pd-rot" style="margin-top:10px">Não entram no total: ${fora.length} lançamento(s) da fatura ${esc([...new Set(fora.map(p => p.fatura))].join(', '))} (${brl(soma(fora))}), que não existe no portal do Sem Parar.</p>` : ''}</div>
-    <div class="cartao"><h2>Faturas do Sem Parar com lançamentos no mês</h2>
-      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Fatura</th><th>Vencimento</th><th>Situação no portal</th><th class="num">Valor da fatura</th><th class="num">Parte deste mês</th><th>Conta a pagar</th></tr></thead><tbody>
+    <div class="cartao"><h2>Faturas do Sem Parar com lançamentos ${per ? 'no período' : 'no mês'}</h2>
+      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Fatura</th><th>Vencimento</th><th>Situação no portal</th><th class="num">Valor da fatura</th><th class="num">Parte ${per ? 'do período' : 'deste mês'}</th><th>Conta a pagar</th></tr></thead><tbody>
         ${fl.map(f => { const k = sit(f); return `<tr><td>${f.sf ? esc(f.fa) : 'Próxima fatura'}</td><td>${f.sf?.vencimento ? dataBR(f.sf.vencimento) : '—'}</td><td><span class="pd-sit ${k[0]}">${esc(k[1])}</span></td><td class="num">${f.sf ? brl(f.sf.total) : '—'}</td><td class="num">${brl(f.mesV)}</td>
           <td>${PF[f.fa] ? `<a href="#/financeiro/pagar/ver/${PF[f.fa].titulo_id}">${esc(PF[f.fa].t?.numero || '')}</a>${PF[f.fa].t?.status === 'pago' ? ' <span class="pd-ok">paga</span>' : ''}` : f.sf && op ? `<button class="btn peq" data-lanfat="${esc(f.fa)}" data-tot="${Number(f.sf.total)}" data-ini="${f.ini || ''}">Lançar nota e boleto</button>` : '<span class="muted">—</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="vazio">Nenhum lançamento no mês.</td></tr>'}</tbody></table></div></div>
     <div class="cartao"><h2>Pedágios por placa</h2>
       <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Placa</th><th>Tipo</th><th class="num">Passagens</th><th class="num">Valor</th></tr></thead><tbody>${grupo('Caminhão')}${grupo('Passeio')}</tbody></table></div>
       <details class="pd-ajuda"><summary>Como ler</summary><p>O fechamento do mês reúne todos os lançamentos do Sem Parar com data no mês: passagens de caminhão e de veículos de passeio, mensalidade, tarifas, multas e juros. É o que se envia ao financeiro. A coluna "Parte deste mês" mostra quanto de cada fatura se refere a este mês, porque uma fatura pode juntar dias de dois meses.</p></details></div>`;
   }
-  tela.innerHTML = pedTopo(aba, mes, op) + `
-    <form class="filtros" id="ped-m"><label>Mês <input type="month" name="mes" value="${mes.slice(0, 7)}"></label><button class="btn prim">Ver</button></form>` + corpo;
-  $('#ped-m').onsubmit = e => { e.preventDefault(); location.hash = `#/operacao/pedagios?aba=${aba}&mes=${e.target.mes.value}`; };
+  tela.innerHTML = pedTopo(aba, mes, op).replace(esc(mesRot(mes)), esc(rotP)).replace(/(aba=\w+)&mes=[\d-]+/g, `$1&mes=${mes.slice(0, 7)}${per ? `&de=${iniD}&ate=${fimMes}` : ''}`) + `
+    <form class="filtros" id="ped-m"><label>Mês <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
+      <label>ou de <input type="date" name="de" value="${per ? iniD : ''}"></label><label>até <input type="date" name="ate" value="${per ? fimMes : ''}"></label><button class="btn prim">Ver</button></form>` + corpo;
+  const fm = $('#ped-m');
+  fm.mes.oninput = () => { fm.de.value = ''; fm.ate.value = ''; };
+  fm.onsubmit = e => { e.preventDefault();
+    if (fm.de.value || fm.ate.value) { if (!fm.de.value || !fm.ate.value || fm.ate.value < fm.de.value) return aviso('Informe o período completo (de / até).');
+      return void (location.hash = `#/operacao/pedagios?aba=${aba}&mes=${fm.de.value.slice(0, 7)}&de=${fm.de.value}&ate=${fm.ate.value}`); }
+    location.hash = `#/operacao/pedagios?aba=${aba}&mes=${fm.mes.value}`; };
   pedBotoes();
   $$('[data-lanfat]', tela).forEach(b => b.onclick = () => pedLancarNota(b.dataset.lanfat, Number(b.dataset.tot), b.dataset.ini));
 }
@@ -211,8 +220,8 @@ async function pedResumo(tela, aba, mes) {
 rota('/operacao/pedagios', async tela => {
   const P = estado.params, fech = P.get('fech') || '', de = P.get('de') || '', ate = P.get('ate') || '';
   const mes = (P.get('mes') || hojeISO().slice(0, 7)) + '-01';
-  const aba = P.get('aba') || (fech || de ? 'detalhe' : 'semanal');
-  if (aba !== 'detalhe') return pedResumo(tela, aba, mes);
+  const aba = P.get('aba') || (fech ? 'detalhe' : 'semanal');
+  if (aba !== 'detalhe') return pedResumo(tela, aba, mes, de, ate);
   let modo = fech ? 'fech' : de && ate ? 'per' : 'mes';
   await api.rpc('pedagio_vincular').catch(() => null);
   const fchs = await api.listar('viagem_fechamentos', 'select=id,periodo_ini,periodo_fim,cl:clientes(nome)&order=periodo_ini.desc&limit=60').catch(() => []);
@@ -310,7 +319,7 @@ rota('/operacao/pedagios', async tela => {
       <details class="pd-ajuda"><summary>Como ler</summary><p>Gasto = passagens de ida e volta das viagens do cliente, pela data da passagem. Projeção = gasto até agora + média diária × dias que faltam no mês. "Sem custo" = passagens que vieram no extrato com valor R$ 0,00. O fechamento com o Sem Parar é mensal, pela nota e boleto (seção Faturas do Sem Parar).</p></details></div>`;
   }
   tela.innerHTML = `
-    ${pedTopo('detalhe', mes, op).replace(esc(mesRot(mes)), esc(rot))}
+    ${pedTopo('detalhe', mes, op).replace(esc(mesRot(mes)), esc(rot)).replace(/(aba=\w+)&mes=[\d-]+/g, `$1&mes=${mes.slice(0, 7)}${modo === 'per' ? `&de=${de}&ate=${ate}` : ''}`)}
     <form class="filtros" id="ped-f"><label>Mês <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
       <label>ou de <input type="date" name="de" value="${modo === 'per' ? de : ''}"></label><label>até <input type="date" name="ate" value="${modo === 'per' ? ate : ''}"></label>
       <label>ou fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Ver</button></form>
