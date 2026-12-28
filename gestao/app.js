@@ -465,7 +465,7 @@ const MENU = [
   ['grupo', 'Financeiro', 'carteira'],
   ['Painel do financeiro', '#/financeiro/painel', P_FIN, 'painel', null, true],
   ['Contas a pagar', '#/financeiro/pagar', [...P_FIN, 'comprador'], 'cartao', 'sem_comprovante', true],
-  ['Contas a receber', '#/financeiro/receber', P_FIN, 'receber', null, true],
+  ['Contas a receber', '#/financeiro/receber', P_FIN, 'receber', 'receber_vencido', true],
   ['Validar fechamento de viagens', '#/operacao/fechamentos?etapa=no_financeiro', P_FIN, 'checklist', 'vf_financeiro', true],
   ['Adiantamentos do cliente', '#/financeiro/adiantamentos-clientes', P_FIN, 'dinheiro', null, true],
   ['Despesas e reembolsos', '#/financeiro/reembolsos', [...P_FIN, 'aprovador'], 'recibo', 'reembolsos_a_pagar', true],

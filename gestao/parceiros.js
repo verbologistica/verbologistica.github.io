@@ -14,7 +14,8 @@ const PARC = {
 };
 
 // ---------- Vínculos comerciais: cada forma de prestação de serviço com o cliente/fornecedor tem a sua regra de fechamento e cobrança ----------
-const VINC_MOD = { frete_viagem: 'Frete por viagem', contrato_fixo: 'Contrato com valor fixo mensal', sob_demanda: 'Serviço sob demanda (por atendimento)' };
+const VINC_MOD = { frete_viagem: 'Frete por viagem', contrato_fixo: 'Contrato com valor fixo mensal', diaria: 'Diária (valor por dia trabalhado)', sob_demanda: 'Serviço sob demanda (por atendimento)' };
+const VINC_FIXO = m => m === 'contrato_fixo' || m === 'diaria';
 const VINC_FECH = { diario: 'Diário', semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal', por_servico: 'A cada serviço prestado' };
 const VINC_CONTA = { fechamento: 'Uma conta por fechamento', documento: 'Uma conta por documento (CT-e, nota ou OS)' };
 const VINC_BASE = { entrega: 'dias após a entrega / execução', fechamento: 'dias após o fechamento', dia_fixo: 'dia fixo do mês' };
@@ -24,18 +25,21 @@ async function vincRender(tabela, x) {
   const box = $('#vinc-box'); if (!box) return;
   const col = tabela === 'clientes' ? 'cliente_id' : 'fornecedor_id';
   const vs = await api.listar('vinculos_comerciais', `${col}=eq.${x.id}&order=ativo.desc,padrao.desc,criado_em`).catch(() => []);
+  const recs = tabela === 'fornecedores' && vs.length ? await api.listar('contas_recorrentes', `vinculo_id=in.(${vs.map(v => v.id).join(',')})&select=id,vinculo_id,tipo,dias_semana,responsavel_id,ativo,encerrado_em`).catch(() => []) : [];
+  const REC = Object.fromEntries(recs.map(r => [r.vinculo_id, r]));
   box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Vínculos comerciais</h2>${vincEdita() ? '<button class="btn prim" id="vinc-novo">+ Novo vínculo</button>' : ''}</div>
     <p class="muted" style="margin:6px 0 10px">Cada forma de prestação de serviço tem a sua regra: como é fechada, como gera a conta e o prazo. Ex.: um contrato de locação com valor fixo mensal e, com o mesmo fornecedor, atendimentos de SOS pagos por serviço.</p>
     ${vs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Vínculo</th><th>Modalidade</th><th>Fechamento</th><th>Conta gerada</th><th>Prazo</th><th>Vigência</th><th>Situação</th></tr></thead><tbody>
-      ${vs.map(v => `<tr${vincEdita() ? ` class="clicavel" data-vinc="${v.id}"` : ''}><td data-r="Vínculo"><b>${esc(v.descricao)}</b> <span class="muted">${esc(v.numero || '')}</span>${v.padrao ? ' <span class="tag azul">Padrão</span>' : ''}${v.observacoes ? `<div class="muted" style="font-size:12px">${esc(v.observacoes)}</div>` : ''}</td>
-        <td data-r="Modalidade">${esc(VINC_MOD[v.modalidade])}${v.valor_fixo ? `<div class="muted">${brl(v.valor_fixo)} por mês</div>` : ''}</td><td data-r="Fechamento">${esc(VINC_FECH[v.fechamento])}</td>
+      ${vs.map(v => `<tr${vincEdita() ? ` class="clicavel" data-vinc="${v.id}"` : ''}><td data-r="Vínculo"><b>${esc(v.descricao)}</b> <span class="muted">${esc(v.numero || '')}</span>${v.padrao ? ' <span class="tag azul">Padrão</span>' : ''}${REC[v.id] ? ' <a class="tag" href="#/financeiro/pagar?aba=fixas" onclick="event.stopPropagation()">Conta fixa</a>' : ''}${v.observacoes ? `<div class="muted" style="font-size:12px">${esc(v.observacoes)}</div>` : ''}</td>
+        <td data-r="Modalidade">${esc(VINC_MOD[v.modalidade])}${v.valor_fixo ? `<div class="muted">${brl(v.valor_fixo)} ${v.modalidade === 'diaria' ? 'por dia' : 'por mês'}${REC[v.id]?.dias_semana?.length ? ' · ' + REC[v.id].dias_semana.map(d => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d]).join(', ') : ''}</div>` : ''}</td><td data-r="Fechamento">${esc(VINC_FECH[v.fechamento])}</td>
         <td data-r="Conta gerada">${esc(VINC_CONTA[v.gera_conta])}</td><td data-r="Prazo">${esc(vincPrazo(v))}</td>
         <td data-r="Vigência">${v.inicio ? dataBR(v.inicio) : 'Desde o início'}${v.fim ? ' a ' + dataBR(v.fim) : ''}</td><td data-r="Situação">${v.ativo ? '<span class="tag verde">Ativo</span>' : '<span class="tag">Inativo</span>'}</td></tr>`).join('')}</tbody></table></div>`
       : `<div class="vazio">Nenhum vínculo cadastrado.${tabela === 'clientes' ? ' Sem vínculo, o fechamento de viagens segue o padrão quinzenal com uma conta por fechamento.' : ''}</div>`}`;
   $('#vinc-novo')?.addEventListener('click', () => vincForm(tabela, x));
-  $$('[data-vinc]', box).forEach(tr => tr.onclick = () => vincForm(tabela, x, vs.find(v => v.id === tr.dataset.vinc)));
+  $$('[data-vinc]', box).forEach(tr => tr.onclick = () => vincForm(tabela, x, vs.find(v => v.id === tr.dataset.vinc), REC[tr.dataset.vinc]));
 }
-async function vincForm(tabela, x, v = null) {
+async function vincForm(tabela, x, v = null, rec = null) {
+  const forn = tabela === 'fornecedores', ccs = forn ? await centros().catch(() => []) : [], us = forn ? (await usuarios().catch(() => [])).filter(u => u.ativo) : [];
   const op = (o, sel) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const r = await modal(`<form><h2>${v ? 'Editar vínculo ' + esc(v.numero || '') : 'Novo vínculo comercial'}</h2><p class="muted">${esc(x[PARC[tabela].nome])}</p><div class="form">
     <label class="campo largo">Serviço prestado<input name="descricao" required value="${esc(v?.descricao || '')}" placeholder="Ex.: Transporte de madeira – frete por viagem; Locação de veículo com compressor; Atendimento de SOS"></label>
@@ -45,7 +49,12 @@ async function vincForm(tabela, x, v = null) {
     <label class="campo">Vencimento contado a partir de<select name="prazo_base">${op({ entrega: 'Data da entrega / execução', fechamento: 'Data do fechamento', dia_fixo: 'Dia fixo do mês' }, v?.prazo_base || 'fechamento')}</select></label>
     <label class="campo">Prazo (dias)<input type="number" name="prazo_dias" min="0" max="180" value="${v?.prazo_dias ?? ''}"></label>
     <label class="campo">Dia fixo de vencimento<input type="number" name="dia_vencimento" min="1" max="31" value="${v?.dia_vencimento ?? ''}"></label>
-    <label class="campo">Valor fixo mensal (contrato)<input type="number" step="0.01" min="0" name="valor_fixo" value="${v?.valor_fixo ?? ''}"></label>
+    <label class="campo"><span id="vc-lbl-valor">Valor fixo mensal (contrato)</span><input type="number" step="0.01" min="0" name="valor_fixo" value="${v?.valor_fixo ?? ''}"></label>
+    ${forn ? `<label class="campo vc-fixo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo || c.id === v?.centro_custo_id), null, c => c.nome, v?.centro_custo_id || null, 'Selecione…')}</select></label>
+    <div class="largo vc-dia"><div class="muted" style="margin-bottom:4px">Dias de trabalho (deixe todos desmarcados se for todos os dias)</div><div class="chips">
+      ${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map((n, i) => `<label class="chip"><input type="checkbox" name="dow_${i}" ${rec?.dias_semana?.includes(i) ? 'checked' : ''}> ${n}</label>`).join('')}</div></div>
+    <label class="campo vc-dia">Quem confere os dias no fechamento<select name="resp"><option value="">Financeiro</option>${us.map(u => `<option value="${u.id}" ${u.id === rec?.responsavel_id ? 'selected' : ''}>${esc(u.nome)}</option>`).join('')}</select></label>
+    <p class="largo muted vc-fixo" style="margin:0">Contrato fixo e diária geram as contas sozinhos em <b>Contas a pagar › Contas fixas</b> (vencimento no dia fixo). Para encerrar, informe o fim da vigência ou desmarque "Ativo": as contas dos meses seguintes são canceladas.</p>` : ''}
     <label class="campo">Início da vigência<input type="date" name="inicio" value="${v?.inicio || ''}"></label>
     <label class="campo">Fim da vigência<input type="date" name="fim" value="${v?.fim || ''}"></label>
     <label class="campo largo">Observações<textarea name="observacoes" rows="2">${esc(v?.observacoes || '')}</textarea></label>
@@ -53,13 +62,28 @@ async function vincForm(tabela, x, v = null) {
     ${v ? `<label class="campo"><span><input type="checkbox" name="ativo" ${v.ativo ? 'checked' : ''}> Ativo</span></label>` : ''}</div>
     <p class="muted">O vínculo padrão de frete define o fechamento de viagens do cliente. Alterações valem para os próximos fechamentos; os já abertos mantêm a regra com que foram criados.</p>
     <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Salvar</button></div></form>`,
-    { validar: d => d.prazo_base === 'dia_fixo' ? (!d.dia_vencimento ? 'Informe o dia fixo de vencimento.' : null) : d.prazo_dias === '' ? 'Informe o prazo em dias.' : d.modalidade === 'contrato_fixo' && !d.valor_fixo ? 'Informe o valor fixo mensal do contrato.' : d.fim && d.inicio && d.fim < d.inicio ? 'O fim da vigência é antes do início.' : null });
+    { aoAbrir: fundo => { const f = $('form', fundo), sync = () => { const m = f.modalidade.value, fx = forn && VINC_FIXO(m);
+        $$('.vc-fixo', f).forEach(el => (el.hidden = !fx)); $$('.vc-dia', f).forEach(el => (el.hidden = !(forn && m === 'diaria')));
+        $('#vc-lbl-valor', f).textContent = m === 'diaria' ? 'Valor da diária' : 'Valor fixo mensal (contrato)';
+        if (fx) { f.fechamento.value = 'mensal'; f.gera_conta.value = 'fechamento'; f.prazo_base.value = 'dia_fixo'; } };
+      f.modalidade.addEventListener('change', sync); sync(); },
+      validar: d => forn && VINC_FIXO(d.modalidade) && (!d.valor_fixo || !d.dia_vencimento) ? 'Contrato fixo ou diária: informe o valor e o dia fixo de vencimento.' : d.prazo_base === 'dia_fixo' ? (!d.dia_vencimento ? 'Informe o dia fixo de vencimento.' : null) : d.prazo_dias === '' ? 'Informe o prazo em dias.' : d.modalidade === 'contrato_fixo' && !d.valor_fixo ? 'Informe o valor fixo mensal do contrato.' : d.fim && d.inicio && d.fim < d.inicio ? 'O fim da vigência é antes do início.' : null });
   if (!r) return;
   const num = k => r[k] === '' ? null : Number(r[k]);
   const dados = { descricao: r.descricao, modalidade: r.modalidade, fechamento: r.fechamento, gera_conta: r.gera_conta, prazo_base: r.prazo_base, prazo_dias: num('prazo_dias'), dia_vencimento: num('dia_vencimento'),
     valor_fixo: num('valor_fixo'), inicio: r.inicio || null, fim: r.fim || null, observacoes: r.observacoes || null, padrao: !!r.padrao };
   if (v) dados.ativo = !!r.ativo;
   try {
+    if (forn && VINC_FIXO(r.modalidade)) {   // contrato fixo / diária: a conta fixa é a fonte (gera as contas a pagar) e mantém o vínculo atualizado
+      const enc = v && !r.ativo;
+      const res = await api.rpc('salvar_conta_fixa', { p_fornecedor: x.id, p_dados: enc ? { cobranca: 'variavel', recorrente_id: rec?.id || null, fim: r.fim || null, motivo: 'Vínculo encerrado' }
+        : { cobranca: r.modalidade === 'diaria' ? 'diaria' : 'fixa_mensal', ...(rec ? { recorrente_id: rec.id } : { novo: true }), descricao: r.descricao, valor: Number(r.valor_fixo), dia: Number(r.dia_vencimento),
+            inicio: r.inicio || null, fim: r.fim || null, centro_custo_id: r.centro_custo_id || null, conta_id: x.conta_padrao_id || null,
+            dias_semana: r.modalidade === 'diaria' ? [0, 1, 2, 3, 4, 5, 6].filter(i => r['dow_' + i]) : [], responsavel_id: r.resp || null } });
+      const vid = (await api.um('contas_recorrentes', `id=eq.${res.id || rec?.id}&select=vinculo_id`).catch(() => null))?.vinculo_id;
+      if (vid) await api.alterar('vinculos_comerciais', `id=eq.${vid}`, { observacoes: r.observacoes || null, padrao: !!r.padrao, ...(enc ? { ativo: false } : {}) });
+      aviso(enc ? 'Contrato encerrado: as contas dos meses seguintes foram canceladas.' : 'Vínculo salvo e contas fixas atualizadas.'); return vincRender(tabela, x);
+    }
     if (v) await api.alterar('vinculos_comerciais', `id=eq.${v.id}`, dados);
     else await api.inserir('vinculos_comerciais', { ...dados, parte: tabela === 'clientes' ? 'cliente' : 'fornecedor', [tabela === 'clientes' ? 'cliente_id' : 'fornecedor_id']: x.id });
     aviso('Vínculo salvo.'); vincRender(tabela, x);
@@ -386,8 +410,8 @@ async function formParceiro(tela, tabela, x = null) {
         let extra = '';
         if (tabela === 'fornecedores' && (fixo || ['fixa_mensal', 'diaria'].includes(x?.cobranca)) && editaFin()) {
           const r = await api.rpc('salvar_conta_fixa', { p_fornecedor: id, p_dados: fixo
-            ? { cobranca: d.cobranca, dias_semana: [0, 1, 2, 3, 4, 5, 6].filter(i => d['fx_dow_' + i]), responsavel_id: d.fx_resp || null, descricao: d.fx_desc, valor: num(d.fx_valor), dia: Number(d.fx_dia), inicio: d.fx_inicio, fim: d.fx_fim || null, centro_custo_id: d.fx_cc || null, conta_id: d.conta_padrao_id || null }
-            : { cobranca: 'variavel', motivo: 'Fornecedor passou a cobrança variável' } });
+            ? { recorrente_id: ct?.id || null, cobranca: d.cobranca, dias_semana: [0, 1, 2, 3, 4, 5, 6].filter(i => d['fx_dow_' + i]), responsavel_id: d.fx_resp || null, descricao: d.fx_desc, valor: num(d.fx_valor), dia: Number(d.fx_dia), inicio: d.fx_inicio, fim: d.fx_fim || null, centro_custo_id: d.fx_cc || null, conta_id: d.conta_padrao_id || null }
+            : { cobranca: 'variavel', recorrente_id: ct?.id || null, motivo: 'Fornecedor passou a cobrança variável' } });
           extra = fixo ? ` Contas fixas do contrato atualizadas${r.canceladas ? ` (${r.canceladas} conta(s) futura(s) cancelada(s) pelo encerramento)` : ''}.` : ' Contrato fixo encerrado.';
         }
         delete estado.cache[tabela]; aviso('Cadastro salvo.' + extra); location.hash = `#/cadastros/${tabela}/ver/${id}`;
