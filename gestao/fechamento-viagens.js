@@ -1,11 +1,13 @@
 // ===================== Fechamento de viagens com o cliente =====================
-// Períodos 06–20 (aberto no dia 21) e 21–05 (aberto no dia 06). O sistema abre sozinho e avisa (vf_gerar).
+// O vínculo comercial do cliente define o fechamento: diário (uma conta a receber por CT-e, vencimento contado da entrega) ou quinzenal (06–20 e 21–05, uma conta por fechamento).
+// O sistema abre sozinho e avisa (vf_gerar). Arquivo com vários dias: "Importar arquivo do período" separa pela data de chegada.
 // Operação importa a planilha do cliente e confere → fecha e envia ao financeiro → financeiro decide divergências e valida.
 // Viagem validada fica "Conferida" e travada; só muda por estorno (pedido pela operação, aprovado pelo financeiro/administrador).
-const ST_VF = { aberto: ['Aguardando planilha do cliente', 'amarelo'], em_conferencia: ['Operação conferindo', 'azul'], no_financeiro: ['Com o financeiro', 'azul'], validado: ['Validado', 'verde'] };
+const ST_VF = { aberto: ['Aguardando planilha do cliente', 'amarelo'], em_conferencia: ['Operação conferindo', 'azul'], no_financeiro: ['Com o financeiro', 'azul'], validado: ['Validado', 'verde'], substituido: ['Substituído pelo fechamento diário', ''] };
 const SIT_VFI = { ok: ['Confere', 'verde'], divergente: ['Divergência', 'vermelho'], sem_viagem: ['Não está no sistema', 'vermelho'], fora_planilha: ['Não veio na planilha', 'amarelo'] };
 const vfOp = () => tem('administrador', 'operacao'), vfFin = () => tem('administrador', 'financeiro');
-const vfPer = f => `${dataBR(f.periodo_ini)} a ${dataBR(f.periodo_fim)}`;
+const vfPer = f => f.periodo_ini === f.periodo_fim ? dataBR(f.periodo_ini) : `${dataBR(f.periodo_ini)} a ${dataBR(f.periodo_fim)}`;
+const vfPorCte = f => f.fatura_numero === 'Por CT-e' || f.vin?.gera_conta === 'documento';
 const vfAtrasado = f => ['aberto', 'em_conferencia'].includes(f.status) && f.prazo < hojeISO();
 
 // ---------- leitura da planilha do cliente (nomes de coluna das abas MS e PR) ----------
@@ -55,35 +57,64 @@ async function vfLerPlanilha(arq) {
 rota('/operacao/fechamentos', async tela => {
   await api.rpc('vf_gerar').catch(() => null);
   const et = estado.params.get('etapa') || '';
-  let fs = await api.listar('viagem_fechamentos', 'select=*,cl:clientes(nome),tit:titulos(status,numero)&order=periodo_ini.desc,criado_em.desc&limit=200');
+  let fs = await api.listar('viagem_fechamentos', 'select=*,cl:clientes(nome),tit:titulos!viagem_fechamentos_titulo_id_fkey(status,numero),vin:vinculos_comerciais(gera_conta,fechamento)&order=periodo_ini.desc,criado_em.desc&limit=300');
+  const diarios = await api.listar('vinculos_comerciais', 'parte=eq.cliente&modalidade=eq.frete_viagem&fechamento=eq.diario&ativo=eq.true&select=cliente_id,cl:clientes(nome)').catch(() => []);
+  const ctes = await api.listar('titulos', `origem=eq.viagem_fechamento&viagem_id=not.is.null&status=neq.cancelado&select=origem_id,status,valor_total,parcelas:titulo_parcelas(vencimento)`).catch(() => []);
+  const CT = {}; ctes.forEach(t => { const c = CT[t.origem_id] ||= { n: 0, pagos: 0, venc: 0 }; c.n++; if (t.status === 'pago') c.pagos++; else if ((t.parcelas || []).some(p => p.vencimento < hojeISO())) c.venc++; });
+  const abertoCt = ctes.filter(t => t.status !== 'pago'), vencCt = abertoCt.filter(t => (t.parcelas || []).some(p => p.vencimento < hojeISO()));
+  if (!et) fs = fs.filter(f => f.status !== 'substituido');
   const vs = fs.length ? await api.listar('viagens', `fechamento_id=in.(${fs.map(f => f.id).join(',')})&select=fechamento_id,valor_frete`).catch(() => []) : [];
   const tot = {}; vs.forEach(v => { const t = tot[v.fechamento_id] ||= { n: 0, v: 0 }; t.n++; t.v += Number(v.valor_frete || 0); });
   const cont = k => fs.filter(f => f.status === k).length;
   if (et) fs = fs.filter(f => et.split(',').includes(f.status));
   tela.innerHTML = `
-    <div class="topo"><div><h1>Fechamento de viagens com o cliente</h1><p class="sub">Períodos de 06 a 20 e de 21 a 05 · o sistema abre o fechamento sozinho nos dias 21 e 06 e avisa a operação</p></div>
-      <div class="acoes"><a class="btn" href="#/operacao/viagens">Viagens</a></div></div>
+    <div class="topo"><div><h1>Fechamento de viagens com o cliente</h1><p class="sub">O sistema abre o fechamento sozinho conforme o vínculo comercial do cliente: diário (por dia de entrega) ou quinzenal (06 a 20 e 21 a 05)</p></div>
+      <div class="acoes">${vfOp() && diarios.length ? '<button class="btn prim" id="vf-imp-per">📥 Importar arquivo do período</button><input type="file" id="vf-arq-per" accept=".xlsx,.xls,.csv" hidden>' : ''}<a class="btn" href="#/operacao/viagens">Viagens</a></div></div>
     <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
       <a class="cartao kpi ${cont('aberto') ? 'alerta' : ''}" href="#/operacao/fechamentos?etapa=aberto"><div class="n">${cont('aberto')}</div><div class="r">aguardando a planilha do cliente</div></a>
       <a class="cartao kpi" href="#/operacao/fechamentos?etapa=em_conferencia"><div class="n">${cont('em_conferencia')}</div><div class="r">com a operação conferindo</div></a>
       <a class="cartao kpi ${cont('no_financeiro') ? 'alerta' : ''}" href="#/operacao/fechamentos?etapa=no_financeiro"><div class="n">${cont('no_financeiro')}</div><div class="r">com o financeiro para validar</div></a>
-      <a class="cartao kpi" href="#/operacao/fechamentos?etapa=validado"><div class="n">${cont('validado')}</div><div class="r">validados</div></a></div>
+      <a class="cartao kpi" href="#/operacao/fechamentos?etapa=validado"><div class="n">${cont('validado')}</div><div class="r">validados</div></a>
+      ${ctes.length ? `<a class="cartao kpi" href="#/financeiro/receber"><div class="n">${brl(abertoCt.reduce((a, t) => a + Number(t.valor_total), 0))}</div><div class="r">${abertoCt.length} CT-e(s) a receber</div></a>
+      <a class="cartao kpi ${vencCt.length ? 'alerta' : ''}" href="#/financeiro/receber"><div class="n">${vencCt.length}</div><div class="r">CT-e(s) vencido(s) sem recebimento · ${brl(vencCt.reduce((a, t) => a + Number(t.valor_total), 0))}</div></a>` : ''}</div>
     <div class="cartao" style="padding:10px 14px"><b>Como funciona:</b> <span class="tag amarelo">Aguardando planilha</span> → operação <b>importa a planilha do cliente</b> e confere →
       <span class="tag azul">Com o financeiro</span> → financeiro decide as divergências e <b>valida</b> → <span class="tag verde">Validado</span> (viagens ficam <b>Conferida</b> e travadas).
+      ${diarios.length ? `<div style="margin-top:4px">Fechamento diário (${esc(diarios.map(d => d.cl?.nome).filter(Boolean).join(', '))}): na validação o sistema cria <b>uma conta a receber por CT-e</b>, com vencimento contado da data de entrega. Para vários dias de uma vez, use <b>Importar arquivo do período</b>: o sistema separa as viagens por dia.</div>` : ''}
       <div class="muted" style="margin-top:4px">Peso, volume, projeto, talhão, distâncias e horário da balança vêm da planilha do cliente automaticamente. Diferença de valor de até R$ 0,05 é aceita sozinha.</div></div>
     <form class="filtros" id="filtros"><select name="etapa"><option value="">Todas as situações</option>${Object.entries(ST_VF).map(([k, [t]]) => `<option value="${k}" ${k === et ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn">Filtrar</button></form>
     <div class="cartao">${fs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Período</th><th>Cliente</th><th class="num">Viagens</th><th class="num">Frete</th><th>Prazo da operação</th><th>Situação</th></tr></thead><tbody>
       ${fs.map(f => `<tr class="clicavel" onclick="location.hash='#/operacao/fechamentos/ver/${f.id}'"><td data-r="Período"><b>${vfPer(f)}</b></td><td data-r="Cliente">${esc(f.cl?.nome || 'Sem cliente')}</td>
         <td data-r="Viagens" class="num">${tot[f.id]?.n || 0}</td><td data-r="Frete" class="num">${brl(tot[f.id]?.v || 0)}</td>
-        <td data-r="Prazo">${dataBR(f.prazo)}${vfAtrasado(f) ? ' <span class="tag vermelho">atrasado</span>' : ''}</td><td data-r="Situação">${tagSt(ST_VF, f.status)}${f.status === 'validado' ? (f.tit?.status === 'pago' ? ' <span class="tag verde">recebido</span>' : f.fatura_numero ? ' <span class="tag azul">faturado</span>' : ' <span class="tag amarelo">a faturar</span>') : ''}</td></tr>`).join('')}</tbody></table></div>`
+        <td data-r="Prazo">${dataBR(f.prazo)}${vfAtrasado(f) ? ' <span class="tag vermelho">atrasado</span>' : ''}</td><td data-r="Situação">${tagSt(ST_VF, f.status)}${f.status === 'validado' ? (CT[f.id] ? (CT[f.id].pagos === CT[f.id].n ? ' <span class="tag verde">recebido</span>' : CT[f.id].venc ? ` <span class="tag vermelho">${CT[f.id].venc} CT-e vencido(s)</span>` : ` <span class="tag azul">${CT[f.id].n - CT[f.id].pagos} CT-e a receber</span>`)
+          : f.tit?.status === 'pago' ? ' <span class="tag verde">recebido</span>' : f.fatura_numero ? ' <span class="tag azul">faturado</span>' : ' <span class="tag amarelo">a faturar</span>') : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="vazio">Nenhum fechamento. O primeiro é aberto pelo sistema no dia 21 (período de 06 a 20) ou no dia 06 (período de 21 a 05).</div>'}</div>`;
   $('#filtros').onsubmit = e => { e.preventDefault(); const v = e.target.etapa.value; location.hash = '#/operacao/fechamentos' + (v ? '?etapa=' + v : ''); };
+  $('#vf-imp-per')?.addEventListener('click', () => $('#vf-arq-per').click());
+  $('#vf-arq-per')?.addEventListener('change', async ev => { const arq = ev.target.files[0]; ev.target.value = ''; if (!arq) return;
+    try { const { linhas, abas } = await vfLerPlanilha(arq);
+      const dias = {}; linhas.forEach(l => { const d = l.chegada?.slice(0, 10) || 'sem data'; (dias[d] ||= []).push(l); });
+      const ks = Object.keys(dias).sort(), hoje = hojeISO();
+      const r = await modal(`<form><h2>📥 Importar arquivo do período</h2><p><b>${esc(arq.name)}</b> · ${linhas.length} viagem(ns) lida(s) <span class="muted">(${esc(abas.join(' · '))})</span></p>
+        <div class="form"><label class="campo largo">Cliente<select name="cli">${diarios.map(d => `<option value="${d.cliente_id}">${esc(d.cl?.nome || '')}</option>`).join('')}</select></label></div>
+        <div class="tabela-wrap" style="max-height:280px;overflow:auto"><table class="responsiva"><thead><tr><th>Dia de chegada</th><th class="num">Viagens</th><th class="num">Valor</th><th>Observação</th></tr></thead><tbody>
+          ${ks.map(k => `<tr><td data-r="Dia">${k === 'sem data' ? '<b>Sem data de chegada</b>' : dataBR(k)}</td><td data-r="Viagens" class="num">${dias[k].length}</td><td data-r="Valor" class="num">${brl(dias[k].reduce((a, l) => a + Number(l.valor || 0), 0))}</td>
+            <td data-r="Obs.">${k === 'sem data' ? '<span class="tag vermelho">não importadas</span>' : k >= hoje ? '<span class="tag amarelo">dia em aberto: importe amanhã</span>' : ''}</td></tr>`).join('')}</tbody></table></div>
+        <p class="muted">O sistema abre (ou usa) o fechamento de cada dia e confere linha a linha, como na importação de um dia. Dias já enviados ao financeiro ou validados não são alterados.</p>
+        <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Importar e conferir</button></div></form>`);
+      if (!r) return;
+      const res = await api.rpc('vf_importar_periodo', { p_cliente: r.cli, p_linhas: linhas, p_arquivo: arq.name });
+      const ds = res.dias || [], soma = k => ds.reduce((a, d) => a + Number(d[k] || 0), 0), ign = ds.filter(d => d.ignorado);
+      await modal(`<form><h2>Importação concluída</h2><p>${ds.length - ign.length} dia(s) conferido(s): <b>${soma('ok')}</b> ok · <b>${soma('divergente')}</b> com divergência · <b>${soma('sem_viagem')}</b> não estão no sistema · <b>${soma('fora_planilha')}</b> do sistema fora da planilha.</p>
+        ${ign.length ? `<p class="muted">${ign.length} dia(s) não alterado(s) por já estarem com o financeiro ou validados: ${ign.map(d => dataBR(d.dia)).join(', ')}.</p>` : ''}${res.sem_data ? `<p class="muted">${res.sem_data} linha(s) sem data de chegada não foram importadas.</p>` : ''}
+        <p>Próximo passo: abra cada dia, confira e clique em <b>Fechar e enviar ao financeiro</b>.</p><div class="rodape"><button class="btn prim">Ok</button></div></form>`);
+      navegar();
+    } catch (err) { falha(err); } });
 });
 
 // ---------- detalhe ----------
 const vfFmt = (campo, x) => x == null || x === '' ? '—' : campo === 'valor_frete' ? brl(x) : campo === 'chegada_em' ? dataHoraBR(x) : esc(String(x));
 rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
-  const [f] = await api.listar('viagem_fechamentos', `id=eq.${id}&select=*,cl:clientes(nome,documento)`);
+  const [f] = await api.listar('viagem_fechamentos', `id=eq.${id}&select=*,cl:clientes(nome,documento),vin:vinculos_comerciais(numero,descricao,gera_conta,fechamento,prazo_dias,prazo_base)`);
   if (!f) { tela.innerHTML = '<div class="cartao vazio">Fechamento não encontrado.</div>'; return; }
   const its = await api.listar('viagem_fechamento_itens', `fechamento_id=eq.${id}&order=linha.asc.nullslast,criado_em.asc`);
   const idsIt = [...new Set(its.map(i => i.viagem_id).filter(Boolean))];
@@ -92,18 +123,19 @@ rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
   const PED = {}; if (vs.length) (await api.listar('pedagio_passagens', `viagem_id=in.(${vs.map(v => v.id).join(',')})&suspeita=eq.false&select=viagem_id,valor,debito_credito`).catch(() => [])).forEach(p => { PED[p.viagem_id] = (PED[p.viagem_id] || 0) + (p.debito_credito === 'CR' ? -1 : 1) * Number(p.valor); });
   const aportes = f.cliente_id && tem('administrador', 'financeiro') ? await api.listar('v_cliente_adiantamentos', `cliente_id=eq.${f.cliente_id}&tipo=eq.aporte&cancelado_em=is.null&saldo=gt.0&order=data`).catch(() => []) : [];
   const tit = f.titulo_id ? (await api.listar('titulos', `id=eq.${f.titulo_id}&select=id,numero,status,valor_total,documento,parcelas:titulo_parcelas(vencimento,valor,valor_pago,status)`).catch(() => []))[0] : null;
-  const op = vfOp(), fin = vfFin(), st = f.status, recebido = tit?.status === 'pago', val = await api.rpc('vf_pode_validar').catch(() => false) === true;
+  const porCte = vfPorCte(f), ctes = porCte ? await api.listar('titulos', `origem=eq.viagem_fechamento&origem_id=eq.${id}&status=neq.cancelado&select=id,numero,documento,status,valor_total,viagem_id,parcelas:titulo_parcelas(vencimento,valor_pago,status)&order=numero`).catch(() => []) : [];
+  const op = vfOp(), fin = vfFin(), st = f.status, recebido = porCte ? ctes.length > 0 && ctes.every(t => t.status === 'pago') : tit?.status === 'pago', val = await api.rpc('vf_pode_validar').catch(() => false) === true;
   const n = k => its.filter(i => i.situacao === k).length, pend = its.filter(i => i.situacao === 'divergente' && !i.decisao).length;
   const daPlanilha = its.filter(i => i.dados), somaCli = daPlanilha.reduce((a, i) => a + Number(i.dados.valor || 0), 0), pesoCli = daPlanilha.reduce((a, i) => a + Number(i.dados.peso_liquido || 0), 0);
   const somaSis = its.filter(i => i.viagem_id && i.situacao !== 'fora_planilha').reduce((a, i) => a + Number(V[i.viagem_id]?.valor_frete || 0), 0);
   const noFech = vs.filter(v => v.status !== 'entregue' || its.some(i => i.viagem_id === v.id));
   const casadas = [...new Set(its.filter(i => i.viagem_id && i.situacao !== 'fora_planilha').map(i => i.viagem_id))].map(k => V[k]).filter(Boolean), baseV = casadas.length ? casadas : noFech;
   const icmsTot = baseV.reduce((a, v) => a + Number(v.icms_valor || 0), 0), semIcms = baseV.filter(v => v.icms_valor == null).length, pedTot = baseV.reduce((a, v) => a + (PED[v.id] || 0), 0), freteTot = baseV.reduce((a, v) => a + Number(v.valor_frete || 0), 0);
-  const passos = [['aberto', 'Planilha do cliente'], ['em_conferencia', 'Conferência da operação'], ['no_financeiro', 'Validação'], ['faturar', 'Faturamento'], ['receber', 'Recebimento']];
+  const passos = [['aberto', 'Planilha do cliente'], ['em_conferencia', 'Conferência da operação'], ['no_financeiro', 'Validação'], ['faturar', porCte ? 'Contas por CT-e' : 'Faturamento'], ['receber', 'Recebimento']];
   const ix = st === 'validado' ? (recebido ? 5 : f.fatura_numero ? 4 : 3) : passos.findIndex(p => p[0] === st);
   const ult = k => [...(f.historico || [])].reverse().find(h => h.acao?.startsWith(k));
   tela.innerHTML = `
-    <div class="topo"><div><h1>Fechamento ${vfPer(f)}</h1><p class="sub">${esc(f.cl?.nome || 'Sem cliente')} · prazo da operação ${dataBR(f.prazo)}${vfAtrasado(f) ? ' <span class="tag vermelho">atrasado</span>' : ''} · ${tagSt(ST_VF, st)}</p></div>
+    <div class="topo"><div><h1>Fechamento ${vfPer(f)}</h1><p class="sub">${esc(f.cl?.nome || 'Sem cliente')}${f.vin ? ` · ${esc(f.vin.descricao)} (${f.vin.fechamento === 'diario' ? 'fechamento diário' : 'fechamento ' + esc(f.vin.fechamento)})` : ''} · prazo da operação ${dataBR(f.prazo)}${vfAtrasado(f) ? ' <span class="tag vermelho">atrasado</span>' : ''} · ${tagSt(ST_VF, st)}</p></div>
       <div class="acoes">${op && ['aberto', 'em_conferencia'].includes(st) ? `<button class="btn ${st === 'aberto' ? 'prim' : ''}" id="vf-imp">📥 ${st === 'aberto' ? 'Importar planilha do cliente' : 'Importar planilha de novo'}</button><input type="file" id="vf-arq" accept=".xlsx,.xls,.csv" hidden>` : ''}
         ${op && st === 'em_conferencia' ? '<button class="btn prim" id="vf-env">Fechar e enviar ao financeiro</button>' : ''}
         ${val && st === 'no_financeiro' ? '<button class="btn" id="vf-dev">Devolver à operação</button><button class="btn prim" id="vf-val">✓ Validar fechamento</button>' : ''}
@@ -114,7 +146,16 @@ rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
     ${st === 'aberto' ? `<div class="cartao" style="border-left:5px solid #DDA936"><b>Próximo passo (operação):</b> importe o relatório que o cliente enviou (Excel). O sistema casa cada linha com a viagem pela <b>chave do CT-e</b> (depois pela nota fiscal e, por último, placa + data), confere todos os campos e atualiza peso, volume, projeto, talhão, distâncias e horário da balança.</div>` : ''}
     ${st === 'em_conferencia' && n('sem_viagem') ? `<div class="cartao" style="border-left:5px solid #C62828"><b>${n('sem_viagem')} viagem(ns) da planilha não estão no sistema.</b> Lance essas viagens (com o XML do CT-e) e importe a planilha de novo. Sem isso o fechamento não pode ser enviado ao financeiro.</div>` : ''}
     ${st === 'no_financeiro' && val ? `<div class="cartao" style="border-left:5px solid #DDA936"><b>Próximo passo (validação):</b> ${pend ? `decida as <b>${pend}</b> divergência(s) abaixo (aceitar o dado do cliente ou contestar) e valide.` : 'tudo decidido: valide o fechamento.'} Viagem contestada ou que não veio na planilha volta para o próximo fechamento.</div>` : ''}
-    ${st === 'validado' ? `<div class="cartao" style="border-left:5px solid ${recebido ? '#1E8E57' : '#DDA936'}"><h2>Faturamento e recebimento</h2>
+    ${st === 'substituido' ? '<div class="cartao" style="border-left:5px solid #8A9095"><b>Fechamento substituído pelo fechamento diário.</b> As viagens deste período passaram para os fechamentos de cada dia (cobrança por CT-e). Registro mantido apenas para histórico.</div>' : ''}
+    ${st === 'validado' && porCte ? `<div class="cartao" style="border-left:5px solid ${recebido ? '#1E8E57' : ctes.some(t => t.status !== 'pago' && t.parcelas?.[0]?.vencimento < hojeISO()) ? '#C62828' : '#DDA936'}"><h2>Contas a receber por CT-e</h2>
+      ${ctes.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Conta</th><th>CT-e</th><th>Viagem</th><th>Entrega</th><th>Vencimento</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
+        ${ctes.map(t => { const v = V[t.viagem_id], venc = t.parcelas?.[0]?.vencimento, atr = t.status !== 'pago' && venc && venc < hojeISO();
+          return `<tr class="clicavel" onclick="location.hash='#/financeiro/receber/ver/${t.id}'"><td data-r="Conta"><b>${esc(t.numero || '—')}</b></td><td data-r="CT-e">${esc(v?.cte_numero || t.documento || '—')}</td><td data-r="Viagem">${esc(v?.numero || '—')}</td>
+            <td data-r="Entrega">${v?.chegada_em ? dataBR(v.chegada_em) : '—'}</td><td data-r="Vencimento">${dataBR(venc) || '—'}${atr ? ' <span class="tag vermelho">vencido</span>' : ''}</td><td data-r="Valor" class="num">${brl(t.valor_total)}</td>
+            <td data-r="Situação">${t.status === 'pago' ? '<span class="tag verde">Recebido</span>' : t.status === 'parcialmente_pago' ? '<span class="tag amarelo">Recebido em parte</span>' : '<span class="tag azul">A receber</span>'}</td></tr>`; }).join('')}</tbody></table></div>
+        <p class="muted" style="margin:8px 0 0">${ctes.length} CT-e(s) · ${brl(ctes.reduce((a, t) => a + Number(t.valor_total), 0))} · vencimento ${f.vin?.prazo_dias ?? 15} dias após a entrega. ${recebido ? 'Todos recebidos.' : 'Quando o cliente pagar, registre o recebimento em cada conta, com o comprovante.'}</p>`
+      : '<p class="muted">As contas a receber ainda não foram criadas.</p>'}</div>` : ''}
+    ${st === 'validado' && !porCte ? `<div class="cartao" style="border-left:5px solid ${recebido ? '#1E8E57' : '#DDA936'}"><h2>Faturamento e recebimento</h2>
       ${tit ? `<div class="form"><div><div class="muted">Conta a receber</div><b><a href="#/financeiro/receber/ver/${tit.id}">${esc(tit.numero || '—')}</a></b> ${recebido ? '<span class="tag verde">Recebida</span>' : tit.status === 'parcialmente_pago' ? '<span class="tag amarelo">Recebida em parte</span>' : '<span class="tag azul">Receita prevista</span>'}</div>
         <div><div class="muted">Valor</div><b>${brl(tit.valor_total)}</b></div><div><div class="muted">Fatura / boleto</div><b>${esc(f.fatura_numero || 'ainda não faturado')}</b></div>
         <div><div class="muted">Vencimento</div><b>${dataBR(f.fatura_vencimento || tit.parcelas?.[0]?.vencimento) || '—'}</b></div></div>
@@ -187,7 +228,7 @@ rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
     try { await api.rpc('vf_devolver', { p_fid: id, p_motivo: m }); aviso('Devolvido à operação.'); navegar(); } catch (err) { falha(err); } });
   $('#vf-val')?.addEventListener('click', e => ocupado(e.target, async () => {
     if (pend) return aviso(`Decida as ${pend} divergência(s) antes de validar.`, true);
-    if (!await confirmar(`Validar o fechamento ${vfPer(f)}? As viagens aceitas ficam "Conferida" e travadas; contestadas e as que não vieram na planilha voltam para o próximo fechamento.`, { botao: 'Validar' })) return;
+    if (!await confirmar(`Validar o fechamento ${vfPer(f)}? As viagens aceitas ficam "Conferida" e travadas; contestadas e as que não vieram na planilha voltam para o próximo fechamento.${porCte ? ` Será criada uma conta a receber por CT-e, com vencimento ${f.vin?.prazo_dias ?? 15} dias após a entrega.` : ''}`, { botao: 'Validar' })) return;
     try { const r = await api.rpc('vf_validar', { p_fid: id }); aviso(`Validado: ${r.conferidas} viagem(ns) conferida(s)${r.voltaram ? `, ${r.voltaram} voltaram para o próximo fechamento` : ''}.`); navegar(); } catch (err) { falha(err); } }));
   $('#vf-pest')?.addEventListener('click', async () => { const m = await confirmar('Pedir estorno deste fechamento ao financeiro?', { comMotivo: true, botao: 'Pedir estorno' }); if (!m) return;
     try { await api.rpc('vf_pedir_estorno', { p_fid: id, p_motivo: m }); aviso('Pedido de estorno enviado ao financeiro.'); navegar(); } catch (err) { falha(err); } });

@@ -13,6 +13,59 @@ const PARC = {
     edita: () => tem('administrador', 'financeiro', 'operacao') },
 };
 
+// ---------- Vínculos comerciais: cada forma de prestação de serviço com o cliente/fornecedor tem a sua regra de fechamento e cobrança ----------
+const VINC_MOD = { frete_viagem: 'Frete por viagem', contrato_fixo: 'Contrato com valor fixo mensal', sob_demanda: 'Serviço sob demanda (por atendimento)' };
+const VINC_FECH = { diario: 'Diário', semanal: 'Semanal', quinzenal: 'Quinzenal', mensal: 'Mensal', por_servico: 'A cada serviço prestado' };
+const VINC_CONTA = { fechamento: 'Uma conta por fechamento', documento: 'Uma conta por documento (CT-e, nota ou OS)' };
+const VINC_BASE = { entrega: 'dias após a entrega / execução', fechamento: 'dias após o fechamento', dia_fixo: 'dia fixo do mês' };
+const vincEdita = () => tem('administrador', 'financeiro');
+const vincPrazo = v => v.prazo_base === 'dia_fixo' ? (v.dia_vencimento ? `Todo dia ${v.dia_vencimento}` : '—') : v.prazo_dias != null ? `${v.prazo_dias} ${VINC_BASE[v.prazo_base]}` : '—';
+async function vincRender(tabela, x) {
+  const box = $('#vinc-box'); if (!box) return;
+  const col = tabela === 'clientes' ? 'cliente_id' : 'fornecedor_id';
+  const vs = await api.listar('vinculos_comerciais', `${col}=eq.${x.id}&order=ativo.desc,padrao.desc,criado_em`).catch(() => []);
+  box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Vínculos comerciais</h2>${vincEdita() ? '<button class="btn prim" id="vinc-novo">+ Novo vínculo</button>' : ''}</div>
+    <p class="muted" style="margin:6px 0 10px">Cada forma de prestação de serviço tem a sua regra: como é fechada, como gera a conta e o prazo. Ex.: um contrato de locação com valor fixo mensal e, com o mesmo fornecedor, atendimentos de SOS pagos por serviço.</p>
+    ${vs.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Vínculo</th><th>Modalidade</th><th>Fechamento</th><th>Conta gerada</th><th>Prazo</th><th>Vigência</th><th>Situação</th></tr></thead><tbody>
+      ${vs.map(v => `<tr${vincEdita() ? ` class="clicavel" data-vinc="${v.id}"` : ''}><td data-r="Vínculo"><b>${esc(v.descricao)}</b> <span class="muted">${esc(v.numero || '')}</span>${v.padrao ? ' <span class="tag azul">Padrão</span>' : ''}${v.observacoes ? `<div class="muted" style="font-size:12px">${esc(v.observacoes)}</div>` : ''}</td>
+        <td data-r="Modalidade">${esc(VINC_MOD[v.modalidade])}${v.valor_fixo ? `<div class="muted">${brl(v.valor_fixo)} por mês</div>` : ''}</td><td data-r="Fechamento">${esc(VINC_FECH[v.fechamento])}</td>
+        <td data-r="Conta gerada">${esc(VINC_CONTA[v.gera_conta])}</td><td data-r="Prazo">${esc(vincPrazo(v))}</td>
+        <td data-r="Vigência">${v.inicio ? dataBR(v.inicio) : 'Desde o início'}${v.fim ? ' a ' + dataBR(v.fim) : ''}</td><td data-r="Situação">${v.ativo ? '<span class="tag verde">Ativo</span>' : '<span class="tag">Inativo</span>'}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="vazio">Nenhum vínculo cadastrado.${tabela === 'clientes' ? ' Sem vínculo, o fechamento de viagens segue o padrão quinzenal com uma conta por fechamento.' : ''}</div>`}`;
+  $('#vinc-novo')?.addEventListener('click', () => vincForm(tabela, x));
+  $$('[data-vinc]', box).forEach(tr => tr.onclick = () => vincForm(tabela, x, vs.find(v => v.id === tr.dataset.vinc)));
+}
+async function vincForm(tabela, x, v = null) {
+  const op = (o, sel) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const r = await modal(`<form><h2>${v ? 'Editar vínculo ' + esc(v.numero || '') : 'Novo vínculo comercial'}</h2><p class="muted">${esc(x[PARC[tabela].nome])}</p><div class="form">
+    <label class="campo largo">Serviço prestado<input name="descricao" required value="${esc(v?.descricao || '')}" placeholder="Ex.: Transporte de madeira – frete por viagem; Locação de veículo com compressor; Atendimento de SOS"></label>
+    <label class="campo">Modalidade<select name="modalidade">${op(VINC_MOD, v?.modalidade || (tabela === 'clientes' ? 'frete_viagem' : 'sob_demanda'))}</select></label>
+    <label class="campo">Fechamento<select name="fechamento">${op(VINC_FECH, v?.fechamento || 'mensal')}</select></label>
+    <label class="campo">Conta gerada<select name="gera_conta">${op(VINC_CONTA, v?.gera_conta || 'fechamento')}</select></label>
+    <label class="campo">Vencimento contado a partir de<select name="prazo_base">${op({ entrega: 'Data da entrega / execução', fechamento: 'Data do fechamento', dia_fixo: 'Dia fixo do mês' }, v?.prazo_base || 'fechamento')}</select></label>
+    <label class="campo">Prazo (dias)<input type="number" name="prazo_dias" min="0" max="180" value="${v?.prazo_dias ?? ''}"></label>
+    <label class="campo">Dia fixo de vencimento<input type="number" name="dia_vencimento" min="1" max="31" value="${v?.dia_vencimento ?? ''}"></label>
+    <label class="campo">Valor fixo mensal (contrato)<input type="number" step="0.01" min="0" name="valor_fixo" value="${v?.valor_fixo ?? ''}"></label>
+    <label class="campo">Início da vigência<input type="date" name="inicio" value="${v?.inicio || ''}"></label>
+    <label class="campo">Fim da vigência<input type="date" name="fim" value="${v?.fim || ''}"></label>
+    <label class="campo largo">Observações<textarea name="observacoes" rows="2">${esc(v?.observacoes || '')}</textarea></label>
+    <label class="campo"><span><input type="checkbox" name="padrao" ${v?.padrao ? 'checked' : ''}> Vínculo padrão</span></label>
+    ${v ? `<label class="campo"><span><input type="checkbox" name="ativo" ${v.ativo ? 'checked' : ''}> Ativo</span></label>` : ''}</div>
+    <p class="muted">O vínculo padrão de frete define o fechamento de viagens do cliente. Alterações valem para os próximos fechamentos; os já abertos mantêm a regra com que foram criados.</p>
+    <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Salvar</button></div></form>`,
+    { validar: d => d.prazo_base === 'dia_fixo' ? (!d.dia_vencimento ? 'Informe o dia fixo de vencimento.' : null) : d.prazo_dias === '' ? 'Informe o prazo em dias.' : d.modalidade === 'contrato_fixo' && !d.valor_fixo ? 'Informe o valor fixo mensal do contrato.' : d.fim && d.inicio && d.fim < d.inicio ? 'O fim da vigência é antes do início.' : null });
+  if (!r) return;
+  const num = k => r[k] === '' ? null : Number(r[k]);
+  const dados = { descricao: r.descricao, modalidade: r.modalidade, fechamento: r.fechamento, gera_conta: r.gera_conta, prazo_base: r.prazo_base, prazo_dias: num('prazo_dias'), dia_vencimento: num('dia_vencimento'),
+    valor_fixo: num('valor_fixo'), inicio: r.inicio || null, fim: r.fim || null, observacoes: r.observacoes || null, padrao: !!r.padrao };
+  if (v) dados.ativo = !!r.ativo;
+  try {
+    if (v) await api.alterar('vinculos_comerciais', `id=eq.${v.id}`, dados);
+    else await api.inserir('vinculos_comerciais', { ...dados, parte: tabela === 'clientes' ? 'cliente' : 'fornecedor', [tabela === 'clientes' ? 'cliente_id' : 'fornecedor_id']: x.id });
+    aviso('Vínculo salvo.'); vincRender(tabela, x);
+  } catch (err) { falha(err); }
+}
+
 function cnpjValido(c) {
   c = soDigitos(c);
   if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false;
@@ -151,7 +204,9 @@ function rotasParceiros(tabela) {
           ${c.titular ? `<br><span class="muted">Titular: ${esc(c.titular)}${c.titular_documento ? ' · ' + esc(fmtDoc(c.titular_documento)) : ''}</span>` : ''}</span>
           ${c.pix_chave ? `<span>Pix (${esc(c.pix_tipo || 'chave')}): <b class="mono">${esc(c.pix_chave)}</b></span>` : ''}</li>`).join('')}</ul>` : '<div class="vazio">Nenhuma conta cadastrada.</div>'}
       </div>
+      <div class="cartao" id="vinc-box"><h2>Vínculos comerciais</h2><div class="muted">Carregando…</div></div>
       ${x.observacoes ? `<div class="cartao"><h2>Observações</h2><div style="white-space:pre-line">${esc(x.observacoes)}</div></div>` : ''}`;
+    vincRender(tabela, x);
   });
 
   rota(`/cadastros/${tabela}/novo`, tela => formParceiro(tela, tabela));
