@@ -122,8 +122,8 @@ function pedGrafico(el, elDia, elLeg, S, ad) {
       ${ad > 0 ? `<line x1="${ml}" x2="${W - mr}" y1="${y(ad)}" y2="${y(ad)}" stroke="${REF}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - mr}" y="${y(ad) - 6}" text-anchor="end" font-size="12" fill="${REF}" font-weight="600">Adiantamento ${brl(ad)}</text>` : ''}
       ${area ? `<path d="${area}" fill="${AZ}" opacity=".08"/>` : ''}${real.length ? `<path d="${linha(real)}" fill="none" stroke="${AZ}" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
       ${prevP ? `<path d="${prevP}" fill="none" stroke="${AZ}" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
-      ${lastR ? `<circle cx="${x(iR)}" cy="${y(lastR.ac)}" r="4.5" fill="${AZ}" stroke="#fff" stroke-width="2"/><text x="${Math.min(x(iR) + 8, W - mr - 4)}" y="${y(lastR.ac) - 10}" text-anchor="${x(iR) > W - 160 ? 'end' : 'start'}" font-size="12.5" font-weight="700" fill="#1F2A33">${brl(lastR.ac)}</text>` : ''}
-      ${temPrev ? `<text x="${W - mr}" y="${y(fim.ac) + 18}" text-anchor="end" font-size="12" fill="${TX}">Previsão ${brl(fim.ac)}</text>` : ''}
+      ${lastR ? `<circle cx="${x(iR)}" cy="${y(lastR.ac)}" r="4.5" fill="${AZ}" stroke="#fff" stroke-width="2"/><text x="${temPrev || x(iR) > W - 160 ? x(iR) - 10 : x(iR) + 10}" y="${temPrev ? y(lastR.ac) + 22 : y(lastR.ac) - 10}" text-anchor="${temPrev || x(iR) > W - 160 ? 'end' : 'start'}" font-size="12.5" font-weight="700" fill="#1F2A33">Realizado ${brl(lastR.ac)}</text>` : ''}
+      ${temPrev ? `<text x="${W - mr}" y="${y(fim.ac) - 10}" text-anchor="end" font-size="12" fill="${TX}">Previsão ${brl(fim.ac)}</text>` : ''}
       <line id="pd-guia" y1="${mt}" y2="${y(0)}" stroke="#8C969E" stroke-dasharray="3 3" style="display:none"/>
       <rect x="${ml}" y="${mt}" width="${w}" height="${h}" fill="transparent" id="pd-hit"/></svg>`;
     el.append(tip);
