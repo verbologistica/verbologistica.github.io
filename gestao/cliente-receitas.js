@@ -190,7 +190,7 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       media = soma(cam.filter(p => dia(p.data_hora) >= a7 && dia(p.data_hora) <= dadosAte)) / nd; prev = comp + media * (Date.parse(fimMes) - Date.parse(dadosAte)) / 864e5; }
     const saldo = totAd - comp, dif = totAd - prev, avisoAte = addD(fimMes, -20);
     const desat = fimMes >= hoje && (!ultPass || ultPass < addD(hoje, -7));
-    const sexta = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (5 - w + 7) % 7); return f > fimMes ? fimMes : f; };
+    const sexta = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (6 - w + 7) % 7); return f > fimMes ? fimMes : f; };
     const sem = []; for (let d = iniD; d <= fimMes; d = addD(sexta(d), 1)) sem.push([d, sexta(d)]);
     let acum = 0;
     const ws = sem.map(([a, b]) => { const sp = cam.filter(p => { const x = dia(p.data_hora); return x >= a && x <= b; }), v = soma(sp);
@@ -219,7 +219,7 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Semana</th><th class="num">Passagens</th><th class="num">Realizado</th><th class="num">Previsto</th><th class="num">Acumulado</th><th class="num">Saldo do adiantamento</th></tr></thead><tbody>
         ${ws.map(w => `<tr><td>${dR(w.a)} a ${dR(w.b)}${(Date.parse(w.b) - Date.parse(w.a)) / 864e5 + 1 < 7 ? ' <span class="muted">(semana parcial)</span>' : ''}${w.z ? `<div class="pd-alerta" style="font-size:12px">${w.z} ${w.z > 1 ? 'passagens' : 'passagem'} com valor zerado no extrato</div>` : ''}</td><td class="num">${w.n || '—'}</td><td class="num">${w.n ? brl(w.v) : '—'}</td><td class="num">${w.pv ? brl(w.pv) : '—'}</td><td class="num">${brl(w.acum)}</td><td class="num ${totAd && totAd - w.acum < 0 ? 'pd-erro' : ''}">${totAd ? brl(totAd - w.acum) : '—'}</td></tr>`).join('')}
         <tr class="pd-total"><td>Total ${per ? 'do período' : 'do mês'}</td><td class="num">${cam.length}</td><td class="num">${brl(comp)}</td><td class="num">${brl(prev - comp)}</td><td class="num">${brl(prev)}</td><td class="num ${totAd && dif < 0 ? 'pd-erro' : ''}">${totAd ? brl(dif) : '—'}</td></tr></tbody></table></div>
-      <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>Consideram-se apenas as passagens de caminhões, pela data da passagem. Veículos de passeio, mensalidade, tarifas e encargos constam no Fechamento mensal. A previsão corresponde ao valor realizado acrescido da média diária dos últimos sete dias do extrato, multiplicada pelos dias restantes do período. A revisão é realizada às sextas-feiras, após a importação do extrato da semana.</p></details></div>`;
+      <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>Consideram-se apenas as passagens de caminhões, pela data da passagem. Veículos de passeio, mensalidade, tarifas e encargos constam no Fechamento mensal. A previsão corresponde ao valor realizado acrescido da média diária dos últimos sete dias do extrato, multiplicada pelos dias restantes do período. As semanas vão de domingo a sábado; a primeira e a última podem ser parciais, conforme o período filtrado. A revisão é realizada às sextas-feiras, após a importação do extrato da semana.</p></details></div>`;
   } else {
     const ENC = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'], outrasL = L.filter(p => !ehPass(p));
     const cats = [['Caminhões – passagens vinculadas a viagens', cam.filter(p => p.viagem_id)], ['Caminhões – passagens não vinculadas a viagens', cam.filter(p => !p.viagem_id)], ['Veículos de passeio', pas],
@@ -289,8 +289,8 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
   const ENC0 = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'];
   const catDe = p => ehPass(p) ? (ehPasseio(p) ? 'Veículos de passeio' : p.viagem_id ? 'Caminhões – vinculadas a viagens' : 'Caminhões – não vinculadas a viagens')
     : ENC0.includes(p.tipo_uso) ? 'Multas, juros e atualização monetária' : p.tipo_uso === 'OUTROS DÉBITOS' ? 'Outros débitos' : deb(p) < 0 ? 'Créditos e estornos' : 'Mensalidade e tarifas';
-  const sextaG = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (5 - w + 7) % 7); return f > fimMes ? fimMes : f; };
-  const semDe = d => { let a = d; while (a > iniD && new Date(addD(a, -1) + 'T12:00:00Z').getUTCDay() !== 5) a = addD(a, -1); const b = sextaG(d); return `${a.slice(8, 10)}/${a.slice(5, 7)} a ${b.slice(8, 10)}/${b.slice(5, 7)}`; };
+  const sextaG = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (6 - w + 7) % 7); return f > fimMes ? fimMes : f; };
+  const semDe = d => { let a = d; while (a > iniD && new Date(addD(a, -1) + 'T12:00:00Z').getUTCDay() !== 6) a = addD(a, -1); const b = sextaG(d); return `${a.slice(8, 10)}/${a.slice(5, 7)} a ${b.slice(8, 10)}/${b.slice(5, 7)}`; };
   const nomeDs = aba === 'semanal' ? 'Passagens de caminhões' : 'Lançamentos';
   $('.topo', tela).__relDados = { tabelas: [{ nome: nomeDs,
     colunas: [['Data', 'data'], ['Semana', 'texto'], ['Placa', 'texto'], ['Tipo de veículo', 'texto'], ['Categoria', 'texto'], ['Praça', 'texto'], ['Fatura', 'texto'], ['Vinculada a viagem', 'texto'], ['Valor', 'moeda']].map(([nome, tipo]) => ({ nome, tipo, fixo: true })),
@@ -379,7 +379,7 @@ rota('/operacao/pedagios', async tela => {
       api.listar('pedagio_passagens', 'select=data_hora,importado_em&order=data_hora.desc&limit=1').catch(() => [])]);
     const ultPass = ult[0]?.data_hora?.slice(0, 10), ultImp = ult[0]?.importado_em;
     const dRot = d => d.slice(8, 10) + '/' + d.slice(5, 7), addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-    const sexta = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (5 - w + 7) % 7); return f > fimMes ? fimMes : f; };
+    const sexta = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (6 - w + 7) % 7); return f > fimMes ? fimMes : f; };
     const semanas = []; for (let d = iniD; d <= fimMes; d = addD(sexta(d), 1)) semanas.push([d, sexta(d)]);
     const cli = new Map(); ads.forEach(a => { const c = cli.get(a.cliente_id) || { nome: a.cliente_nome, ad: 0, dep: [] }; c.ad += Number(a.valor); c.dep.push(a); cli.set(a.cliente_id, c); });
     pm.forEach(p => { const id = p.v?.cliente_id; if (!id) return; const c = cli.get(id) || { nome: p.v.cl?.nome, ad: 0, dep: [] }; (c.ps ||= []).push(p); cli.set(id, c); });
@@ -401,7 +401,7 @@ rota('/operacao/pedagios', async tela => {
           ${kpi(brl(media), 'média por dia')}${kpi(brl(proj), 'projeção do mês')}${c.ad ? kpi(brl(Math.abs(dif)), dif >= 0 ? 'sobra estimada' : 'falta estimada', dif >= 0 ? '' : '#C62828') : ''}</div>
         ${c.ad ? `<div style="margin:0 0 14px"><div class="pd-rot" style="margin-bottom:5px">Uso do adiantamento: gasto ${(gasto / c.ad * 100).toFixed(0)}% · projeção ${(proj / c.ad * 100).toFixed(0)}%</div>
           <div class="pd-barra"><b style="left:0;width:${pct(proj)}%"></b><i style="width:${pct(gasto)}%"></i></div></div>` : ''}
-        <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Semana (sáb. a sex.)</th><th class="num">Passagens</th><th style="width:38%">Gasto na semana</th><th class="num">Acumulado</th>${c.ad ? '<th class="num">% do adiantamento</th>' : ''}</tr></thead><tbody>
+        <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Semana (dom. a sáb.)</th><th class="num">Passagens</th><th style="width:38%">Gasto na semana</th><th class="num">Acumulado</th>${c.ad ? '<th class="num">% do adiantamento</th>' : ''}</tr></thead><tbody>
           ${ws.map(w => `<tr${w.fut ? ' class="muted"' : ''}><td class="nowrap">${dRot(w.a)} a ${dRot(w.b)}${w.b === sexta(w.b) && new Date(w.b + 'T12:00:00Z').getUTCDay() === 5 ? ' <span class="muted">(sex.)</span>' : ''}</td><td class="num">${w.fut ? '—' : w.n}${!w.fut && w.z ? `<div class="muted" style="font-size:11px">${w.z} sem custo</div>` : ''}</td>
             <td>${w.fut ? '<span class="muted">a vir</span>' : `<div style="display:flex;align-items:center;gap:8px"><div style="height:10px;width:${Math.max(2, w.v / maxV * 100)}%;max-width:70%;background:#7E909E;border-radius:2px"></div><span style="font-size:12.5px">${brl(w.v)}</span></div>`}</td>
             <td class="num">${w.fut ? '—' : brl(w.acum)}</td>${c.ad ? `<td class="num">${w.fut ? '—' : (w.acum / c.ad * 100).toFixed(0) + '%'}</td>` : ''}</tr>`).join('')}</tbody></table></div>
