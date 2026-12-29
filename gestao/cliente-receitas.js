@@ -1,6 +1,6 @@
 // ===================== Pedágio (Sem Parar) e adiantamentos do cliente =====================
 // Pedágio: extrato do Sem Parar importado; cada passagem é ligada à viagem pelo ciclo do caminhão (chegada anterior → chegada).
-// Reembolso pelo cliente = ida e volta das viagens. Passagem sem viagem e tarifas/multas/juros da conta = custo da Verbo.
+// Pedágio das viagens (ida e volta) = coberto pelo adiantamento de pedágio do cliente. Passagem sem viagem e tarifas/multas/juros da conta = custo da Verbo.
 // Adiantamentos do cliente: "pedágio" (mensal) e "aporte" (início das operações). Abatimento = quitação por compensação.
 const TIPO_ADC = { aporte: ['Aporte (início das operações)', 'azul'], pedagio: ['Adiantamento de pedágio', 'amarelo'] };
 const mesRot = m => new Date(m + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
@@ -113,7 +113,7 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
   const rotP = per ? `${dataBR(iniD)} a ${dataBR(fimMes)}` : mesRot(mes);
   await api.rpc('pedagio_vincular').catch(() => null);
   const [ps, ads, ult, sfs] = await Promise.all([
-    pedTodos(`data_hora=gte.${ini}&data_hora=lt.${fim}&select=id,data_hora,placa,tipo_veiculo,tipo_uso,valor,debito_credito,fatura,viagem_id&order=data_hora,id`),
+    pedTodos(`data_hora=gte.${ini}&data_hora=lt.${fim}&select=id,data_hora,placa,tipo_veiculo,tipo_uso,praca,valor,debito_credito,fatura,viagem_id&order=data_hora,id`),
     api.listar('v_cliente_adiantamentos', `tipo=eq.pedagio&competencia=in.(${comps.join(',')})&cancelado_em=is.null`).catch(() => []),
     api.listar('pedagio_passagens', 'tipo_uso=eq.PASSAGENS&select=data_hora,importado_em&order=data_hora.desc&limit=1').catch(() => []),
     api.listar('sem_parar_faturas', 'select=*').catch(() => [])]);
@@ -205,6 +205,18 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
   tela.innerHTML = pedTopo(aba, mes, op).replace(esc(mesRot(mes)), esc(rotP)).replace(/(aba=\w+)&mes=[\d-]+/g, `$1&mes=${mes.slice(0, 7)}${per ? `&de=${iniD}&ate=${fimMes}` : ''}`) + `
     <form class="filtros" id="ped-m"><label>Competência <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
       <label>De <input type="date" name="de" value="${per ? iniD : ''}"></label><label>Até <input type="date" name="ate" value="${per ? fimMes : ''}"></label><button class="btn prim">Filtrar</button></form>` + corpo;
+  // base de dados do relatório Excel (tabela do Excel com tabela dinâmica)
+  const ENC0 = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'];
+  const catDe = p => ehPass(p) ? (ehPasseio(p) ? 'Veículos de passeio' : p.viagem_id ? 'Caminhões – vinculadas a viagens' : 'Caminhões – não vinculadas a viagens')
+    : ENC0.includes(p.tipo_uso) ? 'Multas, juros e atualização monetária' : p.tipo_uso === 'OUTROS DÉBITOS' ? 'Outros débitos' : deb(p) < 0 ? 'Créditos e estornos' : 'Mensalidade e tarifas';
+  const sextaG = d => { const w = new Date(d + 'T12:00:00Z').getUTCDay(), f = addD(d, (5 - w + 7) % 7); return f > fimMes ? fimMes : f; };
+  const semDe = d => { let a = d; while (a > iniD && new Date(addD(a, -1) + 'T12:00:00Z').getUTCDay() !== 5) a = addD(a, -1); const b = sextaG(d); return `${a.slice(8, 10)}/${a.slice(5, 7)} a ${b.slice(8, 10)}/${b.slice(5, 7)}`; };
+  const nomeDs = aba === 'semanal' ? 'Passagens de caminhões' : 'Lançamentos';
+  $('.topo', tela).__relDados = { tabelas: [{ nome: nomeDs,
+    colunas: [['Data', 'data'], ['Semana', 'texto'], ['Placa', 'texto'], ['Tipo de veículo', 'texto'], ['Categoria', 'texto'], ['Praça', 'texto'], ['Fatura', 'texto'], ['Vinculada a viagem', 'texto'], ['Valor', 'moeda']].map(([nome, tipo]) => ({ nome, tipo, fixo: true })),
+    linhas: (aba === 'semanal' ? cam : L).map(p => { const d = dia(p.data_hora); return [new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))), semDe(d), p.placa || '—',
+      ehPass(p) ? (ehPasseio(p) ? 'Passeio' : 'Caminhão') : '—', catDe(p), p.praca || '—', /faturar/i.test(p.fatura || '') ? 'A faturar' : (p.fatura || '—'), p.viagem_id ? 'Sim' : 'Não', Math.round(deb(p) * 100) / 100]; }) }],
+    dinamica: { tabela: nomeDs, linhas: 'Placa', colunas: aba === 'semanal' ? 'Semana' : 'Categoria', valor: 'Valor' } };
   const fm = $('#ped-m');
   fm.mes.oninput = () => { fm.de.value = ''; fm.ate.value = ''; };
   fm.onsubmit = e => { e.preventDefault();
@@ -324,22 +336,18 @@ rota('/operacao/pedagios', async tela => {
       <label>De <input type="date" name="de" value="${modo === 'per' ? de : ''}"></label><label>Até <input type="date" name="ate" value="${modo === 'per' ? ate : ''}"></label>
       <label>Fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Filtrar</button></form>
     <div class="cartao pd-resumo">
-      ${kpi(brl(totReemb), `Pedágio das viagens (${porVia.size} ${porVia.size === 1 ? 'viagem' : 'viagens'})`)}${kpi(brl(soma(reemb.filter(emPedido))), 'Já solicitado ao cliente')}${kpi(brl(soma(reemb.filter(p => !emPedido(p)))), 'Pendente de solicitação ao cliente')}${susp.length ? kpi(brl(soma(susp)), `Passagens a contestar (${susp.length})`, '#D64545') : ''}</div>
-    <p class="pd-rot" style="margin:-6px 0 14px">Valores das viagens com chegada ${modo === 'fech' ? 'no fechamento selecionado' : 'no período'}, para reembolso pelo cliente. O saldo do adiantamento consta no Controle semanal; passeio, tarifas e encargos, no Fechamento mensal.</p>
+      ${kpi(brl(totReemb), `Pedágio das viagens (${porVia.size} ${porVia.size === 1 ? 'viagem' : 'viagens'})`)}${kpi(brl(porVia.size ? totReemb / porVia.size : 0), 'Média por viagem')}${kpi(String(reemb.length), 'Passagens vinculadas às viagens')}${susp.length ? kpi(brl(soma(susp)), `Passagens a contestar (${susp.length})`, '#D64545') : ''}</div>
+    <p class="pd-rot" style="margin:-6px 0 14px">Pedágio de ida e volta das viagens com chegada ${modo === 'fech' ? 'no fechamento selecionado' : 'no período'}, coberto pelo adiantamento de pedágio do cliente. O saldo do adiantamento consta no Controle semanal; veículos de passeio, tarifas e encargos, no Fechamento mensal.</p>
     
-    <div class="cartao"><h2>Reembolso do cliente · ${esc(rot)}</h2>
-      ${clientes.length ? clientes.map(blocoCli).join('') : '<p class="muted">Não há pedágios vinculados a viagens no período.</p>'}
-      <details class="pd-ajuda"><summary>Critérios</summary><p>O pedido é registrado em Contas a receber com a situação "aguardando pagamento do cliente" até o recebimento do adiantamento de pedágio, quando o Financeiro realiza o abatimento. Cada passagem integra um único pedido. Recomenda-se gerar o pedido após a importação do extrato que abrange todo o período.</p></details></div>
-    ${susp.length ? `<div class="cartao"><h2>Passagens a contestar junto ao Sem Parar</h2><p class="muted">Cobranças repetidas na mesma praça e no mesmo sentido, dentro do mesmo ciclo, sem passagem no sentido contrário. Não integram o reembolso do cliente.</p>
+    ${susp.length ? `<div class="cartao"><h2>Passagens a contestar junto ao Sem Parar</h2><p class="muted">Cobranças repetidas na mesma praça e no mesmo sentido, dentro do mesmo ciclo, sem passagem no sentido contrário. Não integram o custo das viagens do cliente.</p>
       <div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data/hora</th><th>Placa</th><th>Praça</th><th>Viagem</th><th class="num">Valor</th></tr></thead><tbody>${susp.map(p => `<tr><td>${dataHoraBR(p.data_hora)}</td><td>${esc(p.placa)}</td><td>${esc(p.praca || '')}</td><td>${esc(p.v?.numero || '')}</td><td class="num">${brl(deb(p))}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-    <div class="cartao"><h2>Custo de pedágio por viagem (ida e volta)</h2>${corrig.length ? `<p class="muted">${corrig.length} ${corrig.length > 1 ? 'passagens realizadas na madrugada constavam' : 'passagem realizada na madrugada constava'} no extrato com a data do dia anterior. A data foi ajustada e a passagem vinculada à viagem correspondente, sem alteração de valor. Selecione a viagem para consultar as passagens do ciclo.</p>` : '<p class="muted">Selecione a viagem para consultar as passagens do ciclo.</p>'}${porVia.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Viagem</th><th>Placa</th><th>Saída</th><th>Chegada</th><th class="num">Ciclo</th><th>Situação</th><th class="num">Passagens</th><th class="num">Valor</th><th>Pedido</th><th>Observação</th></tr></thead><tbody>
+    <div class="cartao"><h2>Custo de pedágio por viagem (ida e volta)</h2>${corrig.length ? `<p class="muted">${corrig.length} ${corrig.length > 1 ? 'passagens realizadas na madrugada constavam' : 'passagem realizada na madrugada constava'} no extrato com a data do dia anterior. A data foi ajustada e a passagem vinculada à viagem correspondente, sem alteração de valor. Selecione a viagem para consultar as passagens do ciclo.</p>` : '<p class="muted">Selecione a viagem para consultar as passagens do ciclo.</p>'}${porVia.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Viagem</th><th>Placa</th><th>Saída</th><th>Chegada</th><th class="num">Ciclo</th><th>Situação</th><th class="num">Passagens</th><th class="num">Valor</th><th>Observação</th></tr></thead><tbody>
       ${[...porVia.entries()].sort((a, b) => (a[1].v?.chegada_em || '').localeCompare(b[1].v?.chegada_em || '')).map(([vid, x]) => { const c = CIC[vid] || {}, longo = medH && Number(c.horas) > medH * 1.5, pr = reemb.find(p => p.viagem_id === vid && emPedido(p));
         return `<tr class="clicavel" data-ped="${vid}"><td><b>${esc(x.v?.numero || '')}</b></td><td>${esc(x.placa)}</td><td>${dataHoraBR(c.saida) || '—'}</td><td>${dataHoraBR(x.v?.chegada_em) || '—'}</td>
           <td class="num">${c.horas != null ? String(c.horas).replace('.', ',') + ' h' : '—'}${longo ? ' <span class="pd-alerta" style="font-size:12px">ciclo acima da média</span>' : ''}</td><td>${esc(ST_VIA[x.v?.status]?.[0] || x.v?.status || '')}</td><td class="num">${x.n}</td><td class="num"><b>${brl(x.s)}</b></td>
-          <td>${pr ? esc(TIT[pr.reembolso_titulo_id].numero || '') : '<span class="muted">—</span>'}</td>
           <td style="max-width:320px">${longo ? `<span class="muted">${esc([c.canceladas ? 'Viagens canceladas ou excluídas no período: ' + c.canceladas : 'Sem viagens canceladas no período', c.creare ? 'Creare: ' + c.creare : ''].filter(Boolean).join(' · '))}</span>` : ''}</td></tr>`; }).join('')}
-      <tr class="pd-total"><td>Total</td><td></td><td></td><td></td><td></td><td></td><td class="num">${reemb.length}</td><td class="num"><b>${brl(totReemb)}</b></td><td></td><td></td></tr></tbody></table></div>` : '<div class="vazio">Nenhuma passagem ligada a viagem.</div>'}</div>
-    <div class="cartao"${ehF ? ' hidden' : ''}><h2>Lançamentos não reembolsáveis e encargos da conta</h2>
+      <tr class="pd-total"><td>Total</td><td></td><td></td><td></td><td></td><td></td><td class="num">${reemb.length}</td><td class="num"><b>${brl(totReemb)}</b></td><td></td></tr></tbody></table></div>` : '<div class="vazio">Nenhuma passagem ligada a viagem.</div>'}</div>
+    <div class="cartao"${ehF ? ' hidden' : ''}><h2>Lançamentos fora das viagens e encargos da conta</h2>
       ${porPlaca.size ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Placa</th><th>Tipo</th><th>Período</th><th class="num">Passagens</th><th class="num">Valor</th></tr></thead><tbody>
         ${[...porPlaca].sort((a, b) => b[1].s - a[1].s).map(([k, x]) => `<tr><td><b>${esc(k)}</b></td><td>${esc(x.tipo || '—')}</td><td>${dataHoraBR(x.ini)} a ${dataHoraBR(x.fim)}</td><td class="num">${x.n}</td><td class="num">${brl(x.s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Não há passagens fora de viagem no período.</p>'}
       ${porTaxa.size ? `<p style="margin-top:8px"><b>Tarifas e encargos da conta:</b> ${[...porTaxa].map(([k, v]) => `${esc(k.toLowerCase())} ${brl(v)}`).join(' · ')}</p>` : ''}
@@ -399,21 +407,22 @@ rota('/financeiro/adiantamentos-clientes', async tela => {
     api.listar('cliente_adiantamento_usos', 'select=*,t:titulos(id,numero,descricao),b:baixas(cancelado_em)&order=criado_em').catch(() => [])]);
   const fin = tem('administrador', 'financeiro'), ativos = ads.filter(a => !a.cancelado_em);
   const sd = t => ativos.filter(a => a.tipo === t).reduce((s, a) => s + Number(a.saldo), 0);
-  const kpi = (n, r, cor = '') => `<div class="cartao kpi"${cor ? ` style="border-left:4px solid ${cor}"` : ''}><div class="n">${n}</div><div class="r">${r}</div></div>`;
+  pdEstilo();
+  const kpi = (n, r) => `<div class="pd-met"><div class="pd-num">${n}</div><div class="pd-rot">${r}</div></div>`;
   tela.innerHTML = `
-    <div class="topo"><div><h1>Adiantamentos do cliente</h1><p class="sub">Dinheiro do cliente recebido antes: só vira receita quando é abatido de um fechamento ou de um pedido de reembolso</p></div>
+    <div class="topo"><div><h1>Adiantamentos do cliente</h1><p class="sub">Valores recebidos antecipadamente do cliente: aporte para fretes e adiantamento para pedágios</p></div>
       <div class="acoes">${fin ? '<button class="btn prim" id="adc-novo">+ Registrar adiantamento</button>' : ''}<a class="btn" href="#/operacao/pedagios">Pedágios</a></div></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
-      ${kpi(brl(sd('aporte')), 'saldo de aporte (abate fechamentos de frete)', '#2F80ED')}${kpi(brl(sd('pedagio')), 'saldo de adiantamento de pedágio', '#DDA936')}</div>
+    <div class="cartao pd-resumo">
+      ${kpi(brl(sd('aporte')), 'Saldo de aporte (fechamentos de frete)')}${kpi(brl(sd('pedagio')), 'Saldo de adiantamento de pedágio')}</div>
     <div class="cartao">${ads.length ? `<div class="tabela-wrap"><table class="tabela compacta"><thead><tr><th>Data</th><th>Cliente</th><th>Tipo</th><th class="num">Recebido</th><th class="num">Abatido</th><th class="num">Saldo</th><th></th></tr></thead><tbody>
       ${ads.map((a, k) => `<tr${a.cancelado_em ? ' style="opacity:.5"' : ''}><td>${dataBR(a.data)}</td><td>${esc(a.cliente_nome)}</td><td>${tagSt(TIPO_ADC, a.tipo)}${a.competencia ? ' <span class="muted">' + mesRot(a.competencia) + '</span>' : ''}</td>
         <td class="num">${brl(a.valor)}</td><td class="num">${brl(a.usado)}</td><td class="num"><b>${brl(a.saldo)}</b></td>
         <td class="nowrap"><button class="btn peq" data-ext="${k}">Extrato</button>${fin && !a.cancelado_em && Number(a.saldo) > 0 ? ` <button class="btn peq prim" data-abt="${k}">Abater</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="vazio">Nenhum adiantamento registrado.</div>'}</div>
-    <div class="cartao"><h2>Como funciona</h2><ul class="muted" style="margin:0;padding-left:18px;line-height:1.55">
-      <li><b>Registrar:</b> o valor entra no caixa (com comprovante) e fica como saldo do cliente.</li>
-      <li><b>Abater:</b> escolha a conta a receber do cliente (fechamento de viagens ou reembolso de pedágio). Ela é quitada por compensação, sem nova entrada no caixa, e o saldo diminui.</li>
-      <li>O adiantamento de <b>pedágio</b> abate os pedidos de reembolso de pedágio; o <b>aporte</b> abate os fechamentos de frete. Se o fechamento for maior que o saldo, abate o que tiver e o resto segue como conta a receber.</li></ul></div>`;
+    <details class="cartao pd-ajuda" style="margin-top:0"><summary>Critérios</summary><ul style="margin:8px 0 0;padding-left:18px;line-height:1.55">
+      <li>Registro: o valor recebido entra no caixa, com comprovante, e passa a constituir saldo do cliente.</li>
+      <li>Aporte: é abatido dos fechamentos de frete por compensação, sem nova entrada no caixa. Quando o fechamento supera o saldo, a diferença permanece em Contas a receber.</li>
+      <li>Adiantamento de pedágio: cobre o custo de pedágio das viagens do cliente. O consumo é acompanhado em Pedágios, guia Controle semanal.</li></ul></details>`;
   $('#adc-novo')?.addEventListener('click', async () => {
     const [cls, bs] = await Promise.all([api.listar('clientes', 'ativo=eq.true&select=id,nome,nome_fantasia&order=nome'), api.listar('contas_bancarias', 'ativo=eq.true&select=id,nome,tipo&order=nome')]);
     const r = await modal(`<form><h2>Registrar adiantamento do cliente</h2><div class="form">
