@@ -36,12 +36,13 @@ async function listaTitulos(tela, tipo) {
   const mesIni = hojeISO().slice(0, 8) + '01', mesFim = somaDias(somaMeses(mesIni, 1), -1);
   // padrão: todas as datas (nada some da lista); o período só vale quando escolhido
   const per = estado.params.get('de') && estado.params.get('ate') ? { de: estado.params.get('de'), ate: estado.params.get('ate') } : null;
-  const fPer = per ? `&vencimento=gte.${per.de}&vencimento=lte.${per.ate}` : '';
+  const porComp = estado.params.get('base') === 'comp';   // período pela competência (mês de referência) ou pelo vencimento
+  const fPer = per ? (porComp ? `&competencia=gte.${per.de.slice(0, 8)}01&competencia=lte.${per.ate}` : `&vencimento=gte.${per.de}&vencimento=lte.${per.ate}`) : '';
   const fAba = aba === 'variaveis' ? '&origem=neq.recorrente' : '';
   const busca = (estado.params.get('q') || '').toLowerCase();
   const semComp = await api.listar('v_pagamentos_sem_comprovante', `select=parcela_id&tipo=eq.${tipo}`).catch(() => []);
   const semCompIds = new Set(semComp.map(x => x.parcela_id));
-  const mapaSt = { abertas: 'status=in.(aberta,aprovada,prevista)', previsoes: 'status=eq.prevista', pagas: 'status=eq.paga', todas: 'status=neq.cancelada',
+  const mapaSt = { abertas: 'status=in.(aberta,aprovada,prevista)', previsoes: 'status=eq.prevista', pagas: 'status=eq.paga', todas: 'status=neq.cancelada', comprev: 'origem=in.(avulso,legado)&status=neq.cancelada',
                      semcomp: semCompIds.size ? 'id=' + lista([...semCompIds]) : 'id=is.null' };
   const filtroSt = filtroOu(sts.map(s => mapaSt[s] ?? mapaSt.todas)) || mapaSt.todas;
   let ps = await api.listar('v_parcelas', `tipo=eq.${tipo}&${filtroSt}${fAba}${fPer}&order=vencimento,titulo_numero&limit=3000`);
@@ -69,8 +70,8 @@ async function listaTitulos(tela, tipo) {
   const rotPer = per ? (per.de === mesIni && per.ate === mesFim ? 'este mês' : `${dataBR(per.de)} a ${dataBR(per.ate)}`) : 'todas as datas';
   const kR = (cls, n, rot, sub, st2) => `<a class="fr-k ${cls}" href="${urlCom({ status: st2, faixa: null })}"><span class="fr-r">${rot}</span><b>${brl(n)}</b>${sub ? `<span class="fr-s">${sub}</span>` : ''}</a>`;
   const blocoResumo = `<section class="cartao fin-resumo">
-      <form class="fr-per" id="fr-per"><b>Resumo ${tipo === 'pagar' ? 'das contas a pagar' : 'das contas a receber'}</b><span class="muted">· vencimento: ${rotPer}</span>
-        <span class="fr-campos"><label>de <input type="date" name="de" value="${per?.de || ''}"></label><label>até <input type="date" name="ate" value="${per?.ate || ''}"></label><button class="btn peq">Aplicar</button></span>
+      <form class="fr-per" id="fr-per"><b>Resumo ${tipo === 'pagar' ? 'das contas a pagar' : 'das contas a receber'}</b><span class="muted">· ${porComp ? 'competência' : 'vencimento'}: ${rotPer}</span>
+        <span class="fr-campos"><label>Critério <select name="base"><option value="">Vencimento</option><option value="comp" ${porComp ? 'selected' : ''}>Competência</option></select></label><label>de <input type="date" name="de" value="${per?.de || ''}"></label><label>até <input type="date" name="ate" value="${per?.ate || ''}"></label><button class="btn peq">Aplicar</button></span>
         <span class="fr-atalhos"><button type="button" class="btn peq" data-p="mes">Este mês</button><button type="button" class="btn peq" data-p="prox">Próximo mês</button><button type="button" class="btn peq" data-p="ant">Mês anterior</button><button type="button" class="btn peq" data-p="ano">Este ano</button><button type="button" class="btn peq" data-p="tudo">Todas as datas</button></span></form>
       <div class="fr-grade">
         ${kR('', R.total, tipo === 'pagar' ? 'Valor total (gasto)' : 'Valor total', `${rs.length} parcela(s)`, 'todas')}
@@ -90,24 +91,25 @@ async function listaTitulos(tela, tipo) {
     ${tipo === 'pagar' ? abasPagar(aba) : ''}
     ${blocoResumo}
     <form class="filtros" id="filtros"><input type="hidden" name="aba" value="${tipo === 'pagar' ? aba : ''}">
-      <input type="hidden" name="de" value="${per?.de || ''}"><input type="hidden" name="ate" value="${per?.ate || ''}"><input type="hidden" name="periodo" value="${per ? '' : 'tudo'}">
-      <select name="status">${[['abertas', 'Em aberto'], ['previsoes', tipo === 'pagar' ? 'Previsões de gasto' : 'Receitas previstas'], ['pagas', T.feitas], ...(tipo === 'pagar' ? [['semcomp', 'Pagas sem comprovante']] : []), ['todas', 'Todas']].map(([v, t]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <input type="hidden" name="de" value="${per?.de || ''}"><input type="hidden" name="ate" value="${per?.ate || ''}"><input type="hidden" name="periodo" value="${per ? '' : 'tudo'}"><input type="hidden" name="base" value="${porComp ? 'comp' : ''}">
+      <select name="status">${[['abertas', 'Em aberto'], ['previsoes', tipo === 'pagar' ? 'Previsões de gasto' : 'Receitas previstas'], ['pagas', T.feitas], ...(tipo === 'pagar' ? [['semcomp', 'Pagas sem comprovante']] : []), ['comprev', 'Lançamentos manuais (revisar competência)'], ['todas', 'Todas']].map(([v, t]) => `<option value="${v}" ${v === st ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select name="faixa"><option value="">Qualquer vencimento</option>${Object.entries(FAIXAS).filter(([k]) => k !== 'vencidos').map(([k, [t]]) => `<option value="${k}" ${k === faixa ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <input name="q" placeholder="Buscar ${T.pessoa.toLowerCase()}, descrição ou nº do documento" value="${esc(estado.params.get('q') || '')}">
       <button class="btn">Filtrar</button></form>
     ${podeSel && ps.length ? `<div class="sel-barra" id="sel-barra" hidden><span id="sel-txt"></span>${st === 'abertas' ? '<button class="btn peq" id="virar-prev">Transformar em previsão</button>' : '<button class="btn ok peq" id="conf-prev">Confirmar como conta (nota/boleto chegou)</button>'}</div>` : ''}
-    <div class="cartao">${ps.length ? `<div class="tabela-wrap"><table class="responsiva t-contas"><thead><tr>${podeSel ? '<th class="sel-cel"><input type="checkbox" id="sel-todos" aria-label="Selecionar todos"></th>' : ''}<th>Vencimento</th><th>${T.pessoa}</th><th>Descrição</th><th>Título</th><th>Nº documento</th><th class="num">Valor</th><th class="num">${colValor}</th><th>Situação</th></tr></thead><tbody>
-      ${ps.map(p => `<tr class="clicavel" data-t="${p.titulo_id}"${fAttr('pessoa', nome(p))}${fAttr('tipo', ORIG_T[p.origem] || p.origem)}${fAttr('conta', nomeConta(p.conta_id))}${fAttr('cc', nomeCC(p.centro_custo_id))}${fAttr('sit', _txt(tagParcela(p, tipo)))}${fAttr('data', p.vencimento)}${fAttr('valor', pagas ? p.total_pago : p.saldo)}${fAttr('busca', [nome(p), pesBusca(p), p.documento, p.descricao, p.titulo_numero, p.observacoes].filter(Boolean).join(' '))}>${podeSel ? `<td class="sel-cel" data-r=""><input type="checkbox" class="sel-t" value="${p.titulo_id}" aria-label="Selecionar"></td>` : ''}<td data-r="Vencimento" class="nowrap">${dataBR(p.vencimento)}${Number(p.renegociacoes) ? `<div class="enc" title="Vencimento renegociado">renegociada · orig. ${dataBR(p.vencimento_original)}</div>` : ''}</td><td data-r="${T.pessoa}">${esc(nome(p))}</td>
+    <div class="cartao">${ps.length ? `<div class="tabela-wrap"><table class="responsiva t-contas"><thead><tr>${podeSel ? '<th class="sel-cel"><input type="checkbox" id="sel-todos" aria-label="Selecionar todos"></th>' : ''}<th>Vencimento</th><th>Competência</th><th>${T.pessoa}</th><th>Descrição</th><th>Título</th><th>Nº documento</th><th class="num">Valor</th><th class="num">${colValor}</th><th>Situação</th></tr></thead><tbody>
+      ${ps.map(p => `<tr class="clicavel" data-t="${p.titulo_id}"${fAttr('pessoa', nome(p))}${fAttr('tipo', ORIG_T[p.origem] || p.origem)}${fAttr('conta', nomeConta(p.conta_id))}${fAttr('cc', nomeCC(p.centro_custo_id))}${fAttr('sit', _txt(tagParcela(p, tipo)))}${fAttr('data', p.vencimento)}${fAttr('valor', pagas ? p.total_pago : p.saldo)}${fAttr('busca', [nome(p), pesBusca(p), p.documento, p.descricao, p.titulo_numero, p.observacoes].filter(Boolean).join(' '))}>${podeSel ? `<td class="sel-cel" data-r=""><input type="checkbox" class="sel-t" value="${p.titulo_id}" aria-label="Selecionar"></td>` : ''}<td data-r="Vencimento" class="nowrap">${dataBR(p.vencimento)}${Number(p.renegociacoes) ? `<div class="enc" title="Vencimento renegociado">renegociada · orig. ${dataBR(p.vencimento_original)}</div>` : ''}</td><td data-r="Competência" class="nowrap">${p.competencia ? p.competencia.slice(5, 7) + '/' + p.competencia.slice(0, 4) : '—'}</td><td data-r="${T.pessoa}">${esc(nome(p))}</td>
         <td data-r="Descrição">${temVerificar(p.observacoes) ? '<span title="A verificar">⚠️</span> ' : ''}${esc(p.descricao || '')}</td><td data-r="Título" class="nowrap">${esc(p.titulo_numero)}${p.parcela > 1 ? ` <span class="muted">${p.parcela}ª</span>` : ''}</td>
         <td data-r="Nº documento">${p.documento ? esc(p.documento) : '<span class="muted">—</span>'}</td>
         <td data-r="Valor" class="num">${brl(p.valor)}${Number(p.encargos) ? `<div class="enc ${Number(p.encargos) > 0 ? 'mais' : 'menos'}" title="${esc(txtEncargos(p))}">${Number(p.encargos) > 0 ? '+' : '−'} ${brl(Math.abs(p.encargos))} ${Number(p.encargos) > 0 ? 'juros/multa' : 'desconto'}</div><div class="enc">${tipo === 'receber' ? 'recebido' : 'pago'} ${brl(p.total_pago)}</div>` : ''}</td><td data-r="${colValor}" class="num"><b>${brl(pagas ? p.total_pago : p.saldo)}</b></td><td data-r="Situação">${tagParcela(p, tipo)}${tipo === 'pagar' && semCompIds.has(p.id) ? ' <span class="tag amarelo">Sem comprovante</span>' : ''}</td></tr>`).join('')}
-      </tbody><tfoot><tr><td colspan="${podeSel ? 7 : 6}">Total</td><td class="num">${brl(total)}</td><td></td></tr></tfoot></table></div>` : '<div class="vazio">Nenhuma conta encontrada.</div>'}</div>`;
+      </tbody><tfoot><tr><td colspan="${podeSel ? 8 : 7}">Total</td><td class="num">${brl(total)}</td><td></td></tr></tfoot></table></div>` : '<div class="vazio">Nenhuma conta encontrada.</div>'}</div>`;
   $('#filtros').onsubmit = e => { e.preventDefault(); const d = formDados(e.target);
     location.hash = T.rota + '?' + new URLSearchParams(Object.entries(d).filter(([, v]) => v)).toString(); };
   $$('tr[data-t]', tela).forEach(tr => (tr.onclick = e => { if (e.target.closest('.sel-cel')) return; location.hash = T.rota + '/ver/' + tr.dataset.t; }));
   // período do resumo
   $('#fr-per').onsubmit = e => { e.preventDefault(); const d = formDados(e.target); if (!d.de || !d.ate) return aviso('Informe as duas datas.', true);
-    location.hash = urlCom({ de: d.de, ate: d.ate, periodo: null, faixa: null }); };
+    location.hash = urlCom({ de: d.de, ate: d.ate, base: d.base || null, periodo: null, faixa: null }); };
+  $('#fr-per [name=base]').onchange = e => { if (per) location.hash = urlCom({ base: e.target.value || null }); };
   $$('[data-p]', tela).forEach(b => (b.onclick = () => { const k = b.dataset.p;
     if (k === 'tudo') { location.hash = urlCom({ periodo: 'tudo', de: null, ate: null }); return; }
     const ini = k === 'ano' ? hojeISO().slice(0, 4) + '-01-01' : somaMeses(mesIni, k === 'prox' ? 1 : k === 'ant' ? -1 : 0);
@@ -224,6 +226,7 @@ async function novoTitulo(tela, tipo) {
       <label class="campo largo">Descrição<input name="descricao" required placeholder="${T.exemplo}"></label>
       <label class="campo">Nº do documento (${tipo === 'pagar' ? 'NF, boleto' : 'NF, CT-e, fatura'})<input name="documento"></label>
       <label class="campo">Data de emissão<input type="date" name="data_emissao" value="${hojeISO()}" required></label>
+      <label class="campo">Competência (mês de referência)<input type="month" name="competencia" value="${hojeISO().slice(0, 7)}" required></label>
       <label class="campo">Conta do plano<select name="conta_id" required>${await opcoesContas(null, T.tiposConta)}</select></label>
       <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, null, 'Selecione…')}</select></label>
       <label class="campo">Valor total (R$)<input name="valor" inputmode="decimal" required placeholder="0,00"></label>
@@ -255,6 +258,8 @@ async function novoTitulo(tela, tipo) {
   const prev = () => { const d = formDados(f); $('#campo-fav').hidden = !!d.pessoa_id;
     $('#previa').innerHTML = num(d.valor) ? plano(d).map(x => `${x.parcela}ª ${dataBR(x.vencimento)} · ${brl(x.valor)}`).join(' &nbsp;|&nbsp; ') : ''; };
   f.oninput = prev; prev();
+  { let compManual = false; f.competencia.addEventListener('input', () => { compManual = true; });   // competência acompanha a emissão até ser alterada
+    f.data_emissao.addEventListener('change', () => { if (!compManual && f.data_emissao.value) f.competencia.value = f.data_emissao.value.slice(0, 7); }); }
   ligarItensNota(f, f.valor);
   if (f.multa) { let mexeu = false; const mt = () => { $('#mt-fin-campos').hidden = !f.multa.checked; };
     f.multa.addEventListener('change', () => { mexeu = true; mt(); });
@@ -306,7 +311,7 @@ async function novoTitulo(tela, tipo) {
         const [t] = await api.inserir('titulos', { tipo, itens, observacoes: d.observacoes || null, origem: d.legado ? 'legado' : 'avulso',
           fornecedor_id: tipo === 'pagar' ? d.pessoa_id || null : null, cliente_id: tipo === 'receber' ? d.pessoa_id || null : null,
           favorecido_nome: d.pessoa_id ? null : d.favorecido_nome, descricao: d.descricao, documento: d.documento || null,
-          data_emissao: d.data_emissao, competencia: d.data_emissao.slice(0, 8) + '01', conta_id: d.conta_id, centro_custo_id: d.centro_custo_id || null, valor_total: v, status: d.previsao ? 'previsto' : 'aberto',
+          data_emissao: d.data_emissao, competencia: (d.competencia || d.data_emissao.slice(0, 7)) + '-01', conta_id: d.conta_id, centro_custo_id: d.centro_custo_id || null, valor_total: v, status: d.previsao ? 'previsto' : 'aberto',
           ...(d.multa ? { multa_transito: true, multa_placa: (d.multa_placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || null, multa_data: d.multa_data ? new Date(d.multa_data).toISOString() : null, multa_auto: d.multa_auto || null } : {}) });
         await api.inserir('titulo_parcelas', plano(d).map(p => ({ ...p, titulo_id: t.id, status: d.previsao ? 'prevista' : 'aberta' })));
         await anexar('titulo', t.id, d.arquivos);
@@ -357,6 +362,7 @@ async function verTitulo(tela, id, tipo) {
       <div><div class="muted">Valor total</div><b>${brl(t.valor_total)}</b>${encT ? `<div class="enc ${encT > 0 ? 'mais' : 'menos'}">${encT > 0 ? '+' : '−'} ${brl(Math.abs(encT))} ${encT > 0 ? 'juros/multa' : 'desconto'} · ${tipo === 'receber' ? 'recebido' : 'pago'} ${brl(pagoT)}</div>` : ''}</div>
       <div><div class="muted">Documento</div><b>${esc(t.documento || '—')}</b></div>
       <div><div class="muted">Emissão</div><b>${dataBR(t.data_emissao)}</b></div>
+      <div><div class="muted">Competência</div><b>${t.competencia ? t.competencia.slice(5, 7) + '/' + t.competencia.slice(0, 4) : '—'}</b></div>
       <div><div class="muted">Conta</div><b>${esc(t.conta ? t.conta.codigo + ' ' + t.conta.nome : '—')}</b></div>
       <div><div class="muted">Centro de custo</div><b>${esc(t.cc?.nome || '—')}</b></div>
       <div><div class="muted">Origem</div><b>${esc(origens[t.origem] || t.origem)}</b>${t.id_legado?.startsWith('planilha') ? '<div class="muted">Planilha de controle anterior</div>' : ''}</div>
@@ -566,6 +572,7 @@ async function editarTitulo(tela, id, tipo) {
       <label class="campo largo">Descrição<input name="descricao" required value="${esc(t.descricao || '')}"></label>
       <label class="campo">Nº do documento<input name="documento" value="${esc(t.documento || '')}"></label>
       <label class="campo">Data de emissão<input type="date" name="data_emissao" required value="${t.data_emissao}"></label>
+      <label class="campo">Competência (mês de referência)<input type="month" name="competencia" required value="${(t.competencia || t.data_emissao || '').slice(0, 7)}"></label>
       <label class="campo">Conta do plano<select name="conta_id">${await opcoesContas(t.conta_id, T.tiposConta)}</select></label>
       <label class="campo">Centro de custo<select name="centro_custo_id">${opcoes(ccs.filter(c => c.ativo || c.id === t.centro_custo_id), null, c => c.nome, t.centro_custo_id, '—')}</select></label>
       ${tipo === 'pagar' ? `<input type="hidden" id="ed-total" value="${itV(t.valor_total)}">${htmlItensNota(t.itens || [])}` : ''}</div>
@@ -587,7 +594,7 @@ async function editarTitulo(tela, id, tipo) {
   f.onsubmit = async e => { e.preventDefault(); const d = formDados(f);
     const itens = tipo === 'pagar' ? lerItensNota(f) : null;
     const mudouItens = itens && JSON.stringify(itens) !== JSON.stringify(t.itens || []);
-    const dados = { descricao: d.descricao, documento: d.documento || '', data_emissao: d.data_emissao, conta_id: d.conta_id || '', centro_custo_id: d.centro_custo_id || '' };
+    const dados = { descricao: d.descricao, documento: d.documento || '', data_emissao: d.data_emissao, competencia: d.competencia ? d.competencia + '-01' : '', conta_id: d.conta_id || '', centro_custo_id: d.centro_custo_id || '' };
     if (!pessoaFixa) { dados.pessoa_id = d.pessoa_id || ''; dados.favorecido_nome = d.favorecido_nome || ''; }
     const parcelas = ps.filter(p => !(p.status === 'paga' || Number(p.valor_pago) > 0)).map(p => ({ id: p.id, vencimento: d['v_' + p.id], valor: valorLivre ? num(d['x_' + p.id]) : Number(p.valor) }));
     if (parcelas.some(p => !p.vencimento || !(p.valor > 0))) return aviso('Confira vencimentos e valores.', true);
