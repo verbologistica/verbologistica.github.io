@@ -93,6 +93,59 @@ function pedBotoes() {
       const r = await api.rpc('pedagio_importar', { p_linhas: ls, p_arquivo: arq.name });
       aviso(`${r.novas} lançamento(s) novos · ${r.repetidas} já estavam no sistema · ${r.ligadas} passagem(ns) ligadas a viagens.`); navegar(); } catch (err) { falha(err); } });
 }
+// gráfico do controle semanal: custo acumulado (realizado e previsto) contra o adiantamento, e custo diário
+let pedGraficoPend = null;
+function pedGrafico(el, elDia, elLeg, S, ad) {
+  if (!el || !S.length) return;
+  const AZ = '#2F5D7C', AZC = '#9DB6C9', GR = '#E6E9EB', TX = '#5F6B75', REF = '#9A6700';
+  const kfmt = v => v >= 1000 ? 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: v >= 10000 ? 0 : 1 }) + ' mil' : brl(v);
+  const dR = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+  const iR = S.reduce((a, s, i) => s.real ? i : a, -1), temPrev = iR < S.length - 1 && S.some(s => !s.real && s.v > 0);
+  elLeg.innerHTML = `<i style="display:inline-block;width:14px;height:2px;background:${AZ};vertical-align:middle;margin-right:5px"></i>Realizado`
+    + (temPrev ? `<i style="display:inline-block;width:14px;border-top:2px dashed ${AZ};vertical-align:middle;margin:0 5px 0 14px"></i>Previsão` : '')
+    + (ad > 0 ? `<i style="display:inline-block;width:14px;border-top:2px dashed ${REF};vertical-align:middle;margin:0 5px 0 14px"></i>Adiantamento` : '');
+  const tip = document.createElement('div');
+  tip.style.cssText = 'position:absolute;pointer-events:none;background:#fff;border:1px solid #D5DADE;border-radius:6px;padding:6px 9px;font-size:12.5px;color:#1F2A33;box-shadow:0 2px 6px rgba(0,0,0,.08);display:none;white-space:nowrap;z-index:2';
+  const desenha = () => {
+    const W = Math.max(320, el.clientWidth), H = 250, ml = 70, mr = 20, mt = 14, mb = 26, w = W - ml - mr, h = H - mt - mb, n = S.length;
+    const top = Math.max(1, ad || 0, S[n - 1].ac) * 1.1, x = i => ml + (n < 2 ? w / 2 : i * w / (n - 1)), y = v => mt + h - v / top * h;
+    const passo = [1, 2, 2.5, 5, 10].map(m => m * 10 ** Math.floor(Math.log10(top / 4))).find(p => top / p <= 5) || top / 4;
+    let g = ''; for (let v = passo; v < top; v += passo) g += `<line x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}" stroke="${GR}"/><text x="${ml - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11.5" fill="${TX}">${kfmt(v)}</text>`;
+    const cada = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 70))));
+    let xl = ''; S.forEach((s, i) => { if (i % cada === 0 || i === n - 1) xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" font-size="11.5" fill="${TX}">${dR(s.d)}</text>`; });
+    const real = S.slice(0, iR + 1), linha = pts => pts.map((s, k) => `${k ? 'L' : 'M'}${x(S.indexOf(s)).toFixed(1)},${y(s.ac).toFixed(1)}`).join('');
+    const area = real.length ? `${linha(real)}L${x(iR)},${y(0)}L${x(0)},${y(0)}Z` : '';
+    const prevP = temPrev ? linha(S.slice(iR)) : '';
+    const fim = S[n - 1], lastR = real[real.length - 1];
+    el.innerHTML = `<svg width="${W}" height="${H}" style="display:block;font-family:inherit">${g}
+      <line x1="${ml}" x2="${W - mr}" y1="${y(0)}" y2="${y(0)}" stroke="#C3C9CE"/>${xl}
+      ${ad > 0 ? `<line x1="${ml}" x2="${W - mr}" y1="${y(ad)}" y2="${y(ad)}" stroke="${REF}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - mr}" y="${y(ad) - 6}" text-anchor="end" font-size="12" fill="${REF}" font-weight="600">Adiantamento ${brl(ad)}</text>` : ''}
+      ${area ? `<path d="${area}" fill="${AZ}" opacity=".08"/>` : ''}${real.length ? `<path d="${linha(real)}" fill="none" stroke="${AZ}" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
+      ${prevP ? `<path d="${prevP}" fill="none" stroke="${AZ}" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
+      ${lastR ? `<circle cx="${x(iR)}" cy="${y(lastR.ac)}" r="4.5" fill="${AZ}" stroke="#fff" stroke-width="2"/><text x="${Math.min(x(iR) + 8, W - mr - 4)}" y="${y(lastR.ac) - 10}" text-anchor="${x(iR) > W - 160 ? 'end' : 'start'}" font-size="12.5" font-weight="700" fill="#1F2A33">${brl(lastR.ac)}</text>` : ''}
+      ${temPrev ? `<text x="${W - mr}" y="${y(fim.ac) + 18}" text-anchor="end" font-size="12" fill="${TX}">Previsão ${brl(fim.ac)}</text>` : ''}
+      <line id="pd-guia" y1="${mt}" y2="${y(0)}" stroke="#8C969E" stroke-dasharray="3 3" style="display:none"/>
+      <rect x="${ml}" y="${mt}" width="${w}" height="${h}" fill="transparent" id="pd-hit"/></svg>`;
+    el.append(tip);
+    // custo diário
+    const Hd = 90, hd = Hd - 22, maxD = Math.max(1, ...S.map(s => s.v)), bw = Math.max(2, w / n - 2);
+    elDia.innerHTML = `<svg width="${W}" height="${Hd}" style="display:block">${S.map((s, i) => { const bh = s.v / maxD * hd, xx = (n < 2 ? ml + w / 2 : ml + i * w / (n - 1)) - bw / 2;
+      return s.v > 0 ? `<rect x="${xx.toFixed(1)}" y="${(hd - bh + 4).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${s.real ? AZ : AZC}"/>` : ''; }).join('')}
+      <line x1="${ml}" x2="${W - mr}" y1="${hd + 4}" y2="${hd + 4}" stroke="#C3C9CE"/><text x="${ml - 8}" y="14" text-anchor="end" font-size="11.5" fill="${TX}">${kfmt(maxD)}</text>
+      <rect x="${ml}" y="0" width="${w}" height="${Hd}" fill="transparent" id="pd-hit2"/></svg>`;
+    elDia.append(tip.cloneNode());
+    const mostra = (ev, alvo) => { const r = ev.currentTarget.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left) / w * (n - 1)))), s = S[i];
+      const gl = el.querySelector('#pd-guia'); gl.setAttribute('x1', x(i)); gl.setAttribute('x2', x(i)); gl.style.display = '';
+      const t = alvo.querySelector('div'); t.style.display = 'block';
+      t.innerHTML = `<b>${dataBR(s.d)}</b>${s.real ? '' : ' <span style="color:#5F6B75">(previsto)</span>'}<br>No dia: ${brl(s.v)}<br>Acumulado: <b>${brl(s.ac)}</b>${ad > 0 ? `<br>Saldo do adiantamento: ${brl(ad - s.ac)}` : ''}`;
+      const left = x(i) + 12 + t.offsetWidth > W ? x(i) - t.offsetWidth - 12 : x(i) + 12; t.style.left = left + 'px'; t.style.top = (alvo === el ? 20 : 0) + 'px'; };
+    const some = () => { el.querySelector('#pd-guia').style.display = 'none'; [el, elDia].forEach(a => { const t = a.querySelector('div'); if (t) t.style.display = 'none'; }); };
+    el.querySelector('#pd-hit').addEventListener('mousemove', ev => mostra(ev, el)); el.querySelector('#pd-hit').addEventListener('mouseleave', some);
+    elDia.querySelector('#pd-hit2').addEventListener('mousemove', ev => mostra(ev, elDia)); elDia.querySelector('#pd-hit2').addEventListener('mouseleave', some);
+  };
+  desenha();
+  let tm; const ro = new ResizeObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if (document.body.contains(el)) desenha(); else ro.disconnect(); }, 150); }); ro.observe(el);
+}
 const PED_ABAS = [['semanal', 'Controle semanal'], ['mensal', 'Fechamento mensal'], ['detalhe', 'Detalhamento por viagem']];
 const pedTopo = (aba, mes, op) => `
     <div class="topo"><div><h1>Pedágios</h1><p class="sub">${esc(mesRot(mes))}</p></div>
@@ -143,6 +196,9 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     const ws = sem.map(([a, b]) => { const sp = cam.filter(p => { const x = dia(p.data_hora); return x >= a && x <= b; }), v = soma(sp);
       const diasPrev = !dadosAte ? 0 : Math.max(0, (Date.parse(b) - Date.parse(a > dadosAte ? a : addD(dadosAte, 1))) / 864e5 + 1), pv = dadosAte && dadosAte < fimMes ? media * diasPrev : 0;
       acum += v + pv; return { a, b, n: sp.length, z: sp.filter(p => !Number(p.valor)).length, v, pv, acum }; });
+    const porDia = {}; cam.forEach(p => { const k = dia(p.data_hora); porDia[k] = (porDia[k] || 0) + deb(p); });
+    let acD = 0; const serie = []; for (let d = iniD; d <= fimMes; d = addD(d, 1)) { const real = !dadosAte || d <= dadosAte, v = real ? (porDia[d] || 0) : (dadosAte ? media : 0); acD += v; serie.push({ d, v, ac: acD, real }); }
+    pedGraficoPend = { serie, ad: totAd };
     const maxW = Math.max(1, ...ws.map(w => w.v + w.pv)), dR = d => d.slice(8, 10) + '/' + d.slice(5, 7);
     const st = !totAd ? ['pd-alerta', `Não há adiantamento de pedágio registrado para ${per ? 'as competências do período' : 'a competência de ' + mesRot(mes)}.`]
       : dif >= 0 ? ['pd-ok', `Previsão dentro do adiantamento. Saldo previsto ao final do ${per ? 'período' : 'mês'}: ${brl(dif)}.`]
@@ -156,16 +212,12 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     <div class="cartao">
       <p class="${st[0]}" style="margin:0 0 4px;font-weight:600">${st[1]}</p>
       <p class="pd-rot" style="margin:0 0 16px">${desat ? '<span class="pd-erro">Extrato desatualizado. </span>' : ''}Extrato Sem Parar com lançamentos até ${ultPass ? dataBR(ultPass) : '—'}${media ? ` · Média diária dos últimos 7 dias: ${brl(media)}` : ''}</p>
-      <h2 style="margin:0 0 12px">Custo semanal de pedágio – caminhões</h2>
-      <div style="display:flex;align-items:flex-end;gap:14px;height:190px;padding:0 4px 0;border-bottom:1px solid #D5DADE">
-        ${ws.map(w => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%">
-          <div style="font-size:12.5px;font-weight:600;color:#1F2A33;margin-bottom:4px;white-space:nowrap">${brl(w.v + w.pv)}</div>
-          ${w.pv ? `<div title="Previsto" style="width:100%;max-width:90px;height:${w.pv / maxW * 140}px;background:#C9D6E0"></div>` : ''}
-          <div title="Realizado" style="width:100%;max-width:90px;height:${w.v / maxW * 140}px;background:#2F5D7C"></div></div>`).join('')}</div>
-      <div style="display:flex;gap:14px;padding:6px 4px 0">${ws.map(w => `<div style="flex:1;text-align:center" class="pd-rot">${dR(w.a)} a ${dR(w.b)}</div>`).join('')}</div>
-      <p class="pd-rot" style="margin:8px 0 18px"><i style="display:inline-block;width:10px;height:10px;background:#2F5D7C;margin-right:5px"></i>Realizado <i style="display:inline-block;width:10px;height:10px;background:#C9D6E0;margin:0 5px 0 14px"></i>Previsto</p>
+      <div class="pd-titulo"><h2 style="margin:0">Custo acumulado de pedágio – caminhões</h2><span class="pd-rot" id="pd-leg"></span></div>
+      <div id="pd-graf" style="position:relative;margin:10px 0 4px"></div>
+      <div class="pd-rot" style="margin:6px 0 2px">Custo diário</div>
+      <div id="pd-graf-dia" style="position:relative;margin:0 0 18px"></div>
       <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Semana</th><th class="num">Passagens</th><th class="num">Realizado</th><th class="num">Previsto</th><th class="num">Acumulado</th><th class="num">Saldo do adiantamento</th></tr></thead><tbody>
-        ${ws.map(w => `<tr><td>${dR(w.a)} a ${dR(w.b)}${w.z ? `<div class="pd-alerta" style="font-size:12px">${w.z} ${w.z > 1 ? 'passagens' : 'passagem'} com valor zerado no extrato</div>` : ''}</td><td class="num">${w.n || '—'}</td><td class="num">${w.n ? brl(w.v) : '—'}</td><td class="num">${w.pv ? brl(w.pv) : '—'}</td><td class="num">${brl(w.acum)}</td><td class="num ${totAd && totAd - w.acum < 0 ? 'pd-erro' : ''}">${totAd ? brl(totAd - w.acum) : '—'}</td></tr>`).join('')}
+        ${ws.map(w => `<tr><td>${dR(w.a)} a ${dR(w.b)}${(Date.parse(w.b) - Date.parse(w.a)) / 864e5 + 1 < 7 ? ' <span class="muted">(semana parcial)</span>' : ''}${w.z ? `<div class="pd-alerta" style="font-size:12px">${w.z} ${w.z > 1 ? 'passagens' : 'passagem'} com valor zerado no extrato</div>` : ''}</td><td class="num">${w.n || '—'}</td><td class="num">${w.n ? brl(w.v) : '—'}</td><td class="num">${w.pv ? brl(w.pv) : '—'}</td><td class="num">${brl(w.acum)}</td><td class="num ${totAd && totAd - w.acum < 0 ? 'pd-erro' : ''}">${totAd ? brl(totAd - w.acum) : '—'}</td></tr>`).join('')}
         <tr class="pd-total"><td>Total ${per ? 'do período' : 'do mês'}</td><td class="num">${cam.length}</td><td class="num">${brl(comp)}</td><td class="num">${brl(prev - comp)}</td><td class="num">${brl(prev)}</td><td class="num ${totAd && dif < 0 ? 'pd-erro' : ''}">${totAd ? brl(dif) : '—'}</td></tr></tbody></table></div>
       <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>Consideram-se apenas as passagens de caminhões, pela data da passagem. Veículos de passeio, mensalidade, tarifas e encargos constam no Fechamento mensal. A previsão corresponde ao valor realizado acrescido da média diária dos últimos sete dias do extrato, multiplicada pelos dias restantes do período. A revisão é realizada às sextas-feiras, após a importação do extrato da semana.</p></details></div>`;
   } else {
@@ -245,6 +297,7 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     linhas: (aba === 'semanal' ? cam : L).map(p => { const d = dia(p.data_hora); return [new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))), semDe(d), p.placa || '—',
       ehPass(p) ? (ehPasseio(p) ? 'Passeio' : 'Caminhão') : '—', catDe(p), p.praca || '—', /faturar/i.test(p.fatura || '') ? 'A faturar' : (p.fatura || '—'), p.viagem_id ? 'Sim' : 'Não', Math.round(deb(p) * 100) / 100]; }) }],
     dinamica: { tabela: nomeDs, linhas: 'Placa', colunas: aba === 'semanal' ? 'Semana' : 'Categoria', valor: 'Valor' } };
+  if (aba === 'semanal' && pedGraficoPend) { pedGrafico($('#pd-graf'), $('#pd-graf-dia'), $('#pd-leg'), pedGraficoPend.serie, pedGraficoPend.ad); pedGraficoPend = null; }
   const fm = $('#ped-m');
   fm.modo.onchange = () => $$('[data-m]', fm).forEach(l => { l.hidden = l.dataset.m !== fm.modo.value; });
   fm.onsubmit = e => { e.preventDefault();
