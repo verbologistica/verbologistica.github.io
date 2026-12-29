@@ -227,8 +227,12 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>O fechamento mensal reúne todos os lançamentos Sem Parar do período: passagens de caminhões e de veículos de passeio, mensalidade, tarifas, multas e juros. É o documento encaminhado ao Financeiro. A coluna "Valor da competência" indica a parcela de cada fatura referente ao período, uma vez que a mesma fatura pode abranger dias de meses distintos.</p></details></div>`;
   }
   tela.innerHTML = pedTopo(aba, mes, op).replace(esc(mesRot(mes)), esc(rotP)).replace(/(aba=\w+)&mes=[\d-]+/g, `$1&mes=${mes.slice(0, 7)}${per ? `&de=${iniD}&ate=${fimMes}` : ''}`) + `
-    <form class="filtros" id="ped-m"><label>Competência <input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
-      <label>De <input type="date" name="de" value="${per ? iniD : ''}"></label><label>Até <input type="date" name="ate" value="${per ? fimMes : ''}"></label><button class="btn prim">Filtrar</button></form>` + corpo;
+    <form class="filtros" id="ped-m" style="align-items:flex-end">
+      <label>Período<select name="modo"><option value="mes" ${per ? '' : 'selected'}>Mês</option><option value="int" ${per ? 'selected' : ''}>Intervalo de datas</option></select></label>
+      <label data-m="mes" ${per ? 'hidden' : ''}>Mês<input type="month" name="mes" value="${mes.slice(0, 7)}"></label>
+      <label data-m="int" ${per ? '' : 'hidden'}>Data inicial<input type="date" name="de" value="${per ? iniD : ''}"></label>
+      <label data-m="int" ${per ? '' : 'hidden'}>Data final<input type="date" name="ate" value="${per ? fimMes : ''}"></label>
+      <button class="btn prim">Aplicar</button></form>` + corpo;
   // base de dados do relatório Excel (tabela do Excel com tabela dinâmica)
   const ENC0 = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'];
   const catDe = p => ehPass(p) ? (ehPasseio(p) ? 'Veículos de passeio' : p.viagem_id ? 'Caminhões – vinculadas a viagens' : 'Caminhões – não vinculadas a viagens')
@@ -242,9 +246,9 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       ehPass(p) ? (ehPasseio(p) ? 'Passeio' : 'Caminhão') : '—', catDe(p), p.praca || '—', /faturar/i.test(p.fatura || '') ? 'A faturar' : (p.fatura || '—'), p.viagem_id ? 'Sim' : 'Não', Math.round(deb(p) * 100) / 100]; }) }],
     dinamica: { tabela: nomeDs, linhas: 'Placa', colunas: aba === 'semanal' ? 'Semana' : 'Categoria', valor: 'Valor' } };
   const fm = $('#ped-m');
-  fm.mes.oninput = () => { fm.de.value = ''; fm.ate.value = ''; };
+  fm.modo.onchange = () => $$('[data-m]', fm).forEach(l => { l.hidden = l.dataset.m !== fm.modo.value; });
   fm.onsubmit = e => { e.preventDefault();
-    if (fm.de.value || fm.ate.value) { if (!fm.de.value || !fm.ate.value || fm.ate.value < fm.de.value) return aviso('Informe o período completo (de / até).');
+    if (fm.modo.value === 'int') { if (!fm.de.value || !fm.ate.value || fm.ate.value < fm.de.value) return aviso('Informe a data inicial e a data final.');
       return void (location.hash = `#/operacao/pedagios?aba=${aba}&mes=${fm.de.value.slice(0, 7)}&de=${fm.de.value}&ate=${fm.ate.value}`); }
     location.hash = `#/operacao/pedagios?aba=${aba}&mes=${fm.mes.value}`; };
   pedBotoes();
