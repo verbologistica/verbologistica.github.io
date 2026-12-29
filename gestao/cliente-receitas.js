@@ -324,8 +324,8 @@ rota('/operacao/pedagios', async tela => {
       <label>De <input type="date" name="de" value="${modo === 'per' ? de : ''}"></label><label>Até <input type="date" name="ate" value="${modo === 'per' ? ate : ''}"></label>
       <label>Fechamento <select name="fech"><option value="">—</option>${fchs.map(x => `<option value="${x.id}" ${x.id === fech ? 'selected' : ''}>${esc(fRot(x))}</option>`).join('')}</select></label><button class="btn prim">Filtrar</button></form>
     <div class="cartao pd-resumo">
-      ${kpi(brl(totReemb), `Pedágio das viagens (${porVia.size} ${porVia.size === 1 ? 'viagem' : 'viagens'})`)}${modo === 'mes' ? kpi(brl(totAd), 'Adiantamento recebido') + kpi(brl(Math.abs(saldo)), saldo >= 0 ? 'Saldo do adiantamento' : 'Valor excedente ao adiantamento', saldo >= 0 ? '' : '#D64545') : ''}
-      ${susp.length ? kpi(brl(soma(susp)), `Passagens a contestar (${susp.length})`, '#D64545') : ''}${ehF ? '' : kpi(brl(soma(semVia)), `Caminhões sem viagem (${semVia.length} passagens)`) + kpi(brl(soma(passeio)), `Veículos de passeio (${passeio.length} passagens)`) + kpi(brl(soma(taxas)), 'Tarifas, multas e juros')}</div>
+      ${kpi(brl(totReemb), `Pedágio das viagens (${porVia.size} ${porVia.size === 1 ? 'viagem' : 'viagens'})`)}${kpi(brl(soma(reemb.filter(emPedido))), 'Já solicitado ao cliente')}${kpi(brl(soma(reemb.filter(p => !emPedido(p)))), 'Pendente de solicitação ao cliente')}${susp.length ? kpi(brl(soma(susp)), `Passagens a contestar (${susp.length})`, '#D64545') : ''}</div>
+    <p class="pd-rot" style="margin:-6px 0 14px">Valores das viagens com chegada ${modo === 'fech' ? 'no fechamento selecionado' : 'no período'}, para reembolso pelo cliente. O saldo do adiantamento consta no Controle semanal; passeio, tarifas e encargos, no Fechamento mensal.</p>
     
     <div class="cartao"><h2>Reembolso do cliente · ${esc(rot)}</h2>
       ${clientes.length ? clientes.map(blocoCli).join('') : '<p class="muted">Não há pedágios vinculados a viagens no período.</p>'}
