@@ -474,7 +474,7 @@ async function relExcel(R) {
   }
   // --- uma planilha por tabela, no formato de tabela do Excel
   const usadasAba = new Set(['resumo']), usadasTab = new Set();
-  const nomeAba = n => { let b = String(n || 'Tabela').replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Tabela', x = b, i = 2; while (usadasAba.has(x.toLowerCase())) x = `${b.slice(0, 25)} ${i++}`; usadasAba.add(x.toLowerCase()); return x; };
+  const nomeAba = n => { let b = String(n || 'Tabela').replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim(); if (b.length > 31) { b = b.slice(0, 32).replace(/\s+\S*$/, ''); while (/\s(da|de|do|das|dos|e|a|o|em|–|-|·)$/i.test(b)) b = b.replace(/\s+\S+$/, ''); } b = b || 'Tabela'; let x = b, i = 2; while (usadasAba.has(x.toLowerCase())) x = `${b.slice(0, 25)} ${i++}`; usadasAba.add(x.toLowerCase()); return x; };
   const nomeTab = n => { let b = 'T_' + (String(n || 'Tabela').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'Tabela'), x = b, i = 2; while (usadasTab.has(x)) x = `${b}_${i++}`; usadasTab.add(x); return x; };
   const tabs = (R.tabelas || []).filter(T => T.colunas?.length).map(relTiparTabela);
   const D = R.dinamica || relDinamicaAuto(tabs);
