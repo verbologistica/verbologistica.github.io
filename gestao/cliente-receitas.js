@@ -183,7 +183,7 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     const PF = Object.fromEntries(pfs.map(x => [x.fatura, x]));
     // contas a pagar do fornecedor Sem Parar: vinculadas à fatura pelo nº do documento ou, na falta, pelo valor
     const fsp = await api.listar('fornecedores', 'or=(razao_social.ilike.*sem*parar*,nome_fantasia.ilike.*sem*parar*)&select=id').catch(() => []);
-    const tsp = fsp.length ? await api.listar('titulos', `fornecedor_id=in.(${fsp.map(f => f.id).join(',')})&tipo=eq.pagar&cancelado_em=is.null&select=id,numero,documento,valor_total,status`).catch(() => []) : [];
+    const tsp = fsp.length ? await api.listar('titulos', `fornecedor_id=in.(${fsp.map(f => f.id).join(',')})&tipo=eq.pagar&cancelado_em=is.null&select=id,numero,documento,valor_total,status,competencia`).catch(() => []) : [];
     const psp = tsp.length ? await api.listar('v_parcelas', `titulo_id=in.(${tsp.map(t => t.id).join(',')})&select=titulo_id,vencimento,data_pagamento,total_pago,saldo`).catch(() => []) : [];
     const TSF = {}, usadosT = new Set(), sfOrd = [...sfs].sort((a, b) => String(a.vencimento || '').localeCompare(String(b.vencimento || '')));
     sfOrd.forEach(f => { const t = tsp.find(t => !usadosT.has(t.id) && String(t.documento || '').trim() === f.numero); if (t) { usadosT.add(t.id); TSF[f.numero] = t; } });
@@ -195,7 +195,12 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     // faturas do período: com lançamentos no período ou com vencimento no período
     // controle a partir da primeira fatura com título cadastrado no Verbo Gestão
     const corte = Object.keys(TSF).map(n => SF[n]?.vencimento).filter(Boolean).sort()[0] || '';
-    const fatsP = [...new Set([...fats, ...sfs.filter(f => f.vencimento >= iniD && f.vencimento <= fimMes).map(f => f.numero)])].filter(n => !SF[n] || !corte || SF[n].vencimento >= corte);
+    // competência da fatura: a do título em Contas a pagar; sem título, o mês com mais lançamentos; sem lançamentos, o mês do vencimento
+    const compFat = fa => { const t = TSF[fa]; if (t?.competencia) return t.competencia.slice(0, 7);
+      const m = {}; L.filter(p => p.fatura === fa).forEach(p => { const k = dia(p.data_hora).slice(0, 7); m[k] = (m[k] || 0) + Math.abs(deb(p)); });
+      const top = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return top ? top[0] : (SF[fa]?.vencimento || '').slice(0, 7); };
+    const fatsP = [...new Set([...fats, ...sfs.map(f => f.numero)])]
+      .filter(n => !SF[n] || ((!corte || SF[n].vencimento >= corte) && compFat(n) >= iniD.slice(0, 7) && compFat(n) <= fimMes.slice(0, 7)));
     const fl = fatsP.map(fa => ({ fa, sf: SF[fa], temL: L.some(p => p.fatura === fa), mesV: soma(L.filter(p => p.fatura === fa)), ini: L.filter(p => p.fatura === fa).map(p => dia(p.data_hora)).sort()[0] }))
       .sort((a, b) => (!a.sf) - (!b.sf) || String(b.sf?.vencimento || '').localeCompare(String(a.sf?.vencimento || '')));
     const sit = f => !f.sf ? ['', 'Não emitida'] : /paga/i.test(f.sf.situacao || '') ? ['pd-ok', f.sf.situacao] : /vencid/i.test(f.sf.situacao || '') ? ['pd-erro', f.sf.situacao] : ['', f.sf.situacao || 'Em aberto'];
@@ -210,13 +215,13 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
         <tr class="pd-total"><td>Total</td><td class="num">${L.length}</td><td class="num">${brl(tot)}</td><td class="num">100%</td><td></td></tr></tbody></table></div>
       ${fora.length ? `<p class="pd-rot" style="margin-top:10px">Excluídos do total: ${fora.length} ${fora.length > 1 ? 'lançamentos vinculados' : 'lançamento vinculado'} à fatura ${esc([...new Set(fora.map(p => p.fatura))].join(', '))} (${brl(soma(fora))}), não localizada no portal Sem Parar.</p>` : ''}</div>
     <div class="cartao"><h2>Faturas Sem Parar ${per ? 'do período' : 'da competência'}</h2>
-      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Fatura</th><th>Vencimento</th><th>Situação no portal</th><th class="num">Valor da fatura</th><th class="num">Lançamentos no período</th><th>Conta a pagar</th><th>Pagamento</th><th class="num">Dias de atraso</th></tr></thead><tbody>
+      <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Fatura</th><th>Competência</th><th>Vencimento</th><th>Situação no portal</th><th class="num">Valor da fatura</th><th class="num">Lançamentos no período</th><th>Conta a pagar</th><th>Pagamento</th><th class="num">Dias de atraso</th></tr></thead><tbody>
         ${fl.map(f => { const k = sit(f), t = f.sf ? TSF[f.fa] : null, g = t ? pagDe(t) : null, at = g && f.sf ? atraso(f.sf.vencimento, g.d) : 0;
-          return `<tr><td>${f.sf ? esc(f.fa) : 'A faturar'}</td><td>${f.sf?.vencimento ? dataBR(f.sf.vencimento) : '—'}</td><td><span class="pd-sit ${k[0]}">${esc(k[1])}</span></td><td class="num">${f.sf ? brl(f.sf.total) : '—'}</td><td class="num">${f.temL ? brl(f.mesV) : '<span class="muted">extrato não importado</span>'}</td>
+          return `<tr><td>${f.sf ? esc(f.fa) : 'A faturar'}</td><td>${f.sf ? (c => c.slice(5, 7) + '/' + c.slice(0, 4))(compFat(f.fa)) : '—'}</td><td>${f.sf?.vencimento ? dataBR(f.sf.vencimento) : '—'}</td><td><span class="pd-sit ${k[0]}">${esc(k[1])}</span></td><td class="num">${f.sf ? brl(f.sf.total) : '—'}</td><td class="num">${f.temL ? brl(f.mesV) : '<span class="muted">extrato não importado</span>'}</td>
           <td>${t ? `<a href="#/financeiro/pagar/ver/${t.id}">${esc(t.numero || '')}</a>` : PF[f.fa] ? `<a href="#/financeiro/pagar/ver/${PF[f.fa].titulo_id}">${esc(PF[f.fa].t?.numero || '')}</a>` : f.sf ? `<span class="pd-alerta">Sem conta a pagar</span>${op ? ` <button class="btn peq" data-lanfat="${esc(f.fa)}" data-tot="${Number(f.sf.total)}" data-ini="${f.ini || ''}">Lançar nota fiscal e boleto</button>` : ''}` : '—'}</td>
           <td>${!t ? '—' : g.aberto ? (f.sf?.vencimento && f.sf.vencimento < hoje ? '<span class="pd-erro">Em aberto, vencida</span>' : 'Em aberto') : g.d ? dataBR(g.d) : '—'}</td>
-          <td class="num ${at > 0 ? 'pd-alerta' : ''}">${t && g.d && !g.aberto ? Math.max(0, at) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="vazio">Não há faturas no período.</td></tr>'}</tbody></table></div>
-      <p class="pd-rot" style="margin-top:8px">Constam as faturas com vencimento no período e as que reúnem lançamentos do período, a partir da primeira fatura com título cadastrado no Verbo Gestão${corte ? ` (vencimento em ${dataBR(corte)})` : ''}. Vínculo com Contas a pagar pelo número da fatura informado no documento do título ou, na ausência deste, pelo valor. Dias de atraso calculados em relação ao vencimento da fatura no portal.</p></div>
+          <td class="num ${at > 0 ? 'pd-alerta' : ''}">${t && g.d && !g.aberto ? Math.max(0, at) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="9" class="vazio">Não há faturas no período.</td></tr>'}</tbody></table></div>
+      <p class="pd-rot" style="margin-top:8px">Constam as faturas cuja competência (mês das passagens, conforme o título em Contas a pagar) está no período, a partir da primeira fatura com título cadastrado no Verbo Gestão${corte ? ` (vencimento em ${dataBR(corte)})` : ''}. Vínculo com Contas a pagar pelo número da fatura informado no documento do título ou, na ausência deste, pelo valor. Dias de atraso calculados em relação ao vencimento da fatura no portal.</p></div>
     <div class="cartao"><h2>Custo por placa</h2>
       <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Placa</th><th>Tipo</th><th class="num">Passagens</th><th class="num">Valor</th></tr></thead><tbody>${grupo('Caminhão')}${grupo('Passeio')}</tbody></table></div>
       <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>O fechamento mensal reúne todos os lançamentos Sem Parar do período: passagens de caminhões e de veículos de passeio, mensalidade, tarifas, multas e juros. É o documento encaminhado ao Financeiro. A coluna "Valor da competência" indica a parcela de cada fatura referente ao período, uma vez que a mesma fatura pode abranger dias de meses distintos.</p></details></div>`;
