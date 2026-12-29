@@ -112,18 +112,18 @@ function pedGrafico(el, elDia, elLeg, S, ad) {
     const passo = [1, 2, 2.5, 5, 10].map(m => m * 10 ** Math.floor(Math.log10(top / 4))).find(p => top / p <= 5) || top / 4;
     let g = ''; for (let v = passo; v < top; v += passo) g += `<line x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}" stroke="${GR}"/><text x="${ml - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11.5" fill="${TX}">${kfmt(v)}</text>`;
     const cada = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 70))));
-    let xl = ''; S.forEach((s, i) => { if (i % cada === 0 || i === n - 1) xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" font-size="11.5" fill="${TX}">${dR(s.d)}</text>`; });
+    let xl = ''; S.forEach((s, i) => { if ((i % cada === 0 && (n - 1 - i) * w / Math.max(1, n - 1) >= 44) || i === n - 1) xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" font-size="11.5" fill="${TX}">${dR(s.d)}</text>`; });
     const real = S.slice(0, iR + 1), linha = pts => pts.map((s, k) => `${k ? 'L' : 'M'}${x(S.indexOf(s)).toFixed(1)},${y(s.ac).toFixed(1)}`).join('');
     const area = real.length ? `${linha(real)}L${x(iR)},${y(0)}L${x(0)},${y(0)}Z` : '';
     const prevP = temPrev ? linha(S.slice(iR)) : '';
-    const fim = S[n - 1], lastR = real[real.length - 1];
+    const fim = S[n - 1], lastR = real[real.length - 1]; const perto = ad > 0 && temPrev && Math.abs(y(fim.ac) - y(ad)) < 22;
     el.innerHTML = `<svg width="${W}" height="${H}" style="display:block;font-family:inherit">${g}
       <line x1="${ml}" x2="${W - mr}" y1="${y(0)}" y2="${y(0)}" stroke="#C3C9CE"/>${xl}
-      ${ad > 0 ? `<line x1="${ml}" x2="${W - mr}" y1="${y(ad)}" y2="${y(ad)}" stroke="${REF}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - mr}" y="${y(ad) - 6}" text-anchor="end" font-size="12" fill="${REF}" font-weight="600">Adiantamento ${brl(ad)}</text>` : ''}
+      ${ad > 0 ? `<line x1="${ml}" x2="${W - mr}" y1="${y(ad)}" y2="${y(ad)}" stroke="${REF}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - mr}" y="${perto ? Math.max(y(fim.ac), y(ad)) + 16 : y(ad) - 6}" text-anchor="end" font-size="12" fill="${REF}" font-weight="600">Adiantamento ${brl(ad)}</text>` : ''}
       ${area ? `<path d="${area}" fill="${AZ}" opacity=".08"/>` : ''}${real.length ? `<path d="${linha(real)}" fill="none" stroke="${AZ}" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
       ${prevP ? `<path d="${prevP}" fill="none" stroke="${AZ}" stroke-width="2" stroke-dasharray="5 4"/>` : ''}
       ${lastR ? `<circle cx="${x(iR)}" cy="${y(lastR.ac)}" r="4.5" fill="${AZ}" stroke="#fff" stroke-width="2"/><text x="${temPrev || x(iR) > W - 160 ? x(iR) - 10 : x(iR) + 10}" y="${temPrev ? y(lastR.ac) + 40 : y(lastR.ac) - 10}" text-anchor="${temPrev || x(iR) > W - 160 ? 'end' : 'start'}" font-size="12.5" font-weight="700" fill="#1F2A33">Realizado ${brl(lastR.ac)}</text>` : ''}
-      ${temPrev ? `<text x="${W - mr}" y="${y(fim.ac) - 10}" text-anchor="end" font-size="12" fill="${TX}">Previsão ${brl(fim.ac)}</text>` : ''}
+      ${temPrev ? `<text x="${W - mr}" y="${perto ? Math.min(y(fim.ac), y(ad)) - 10 : y(fim.ac) - 10}" text-anchor="end" font-size="12" fill="${TX}">Previsão ${brl(fim.ac)}</text>` : ''}
       <line id="pd-guia" y1="${mt}" y2="${y(0)}" stroke="#8C969E" stroke-dasharray="3 3" style="display:none"/>
       <rect x="${ml}" y="${mt}" width="${w}" height="${h}" fill="transparent" id="pd-hit"/></svg>`;
     el.append(tip);
@@ -146,6 +146,7 @@ function pedGrafico(el, elDia, elLeg, S, ad) {
   desenha();
   let tm; const ro = new ResizeObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if (document.body.contains(el)) desenha(); else ro.disconnect(); }, 150); }); ro.observe(el);
 }
+const PED_MARGEM = 0.05;   // margem de tolerância do erro da previsão mensal (5% do realizado)
 const PED_ABAS = [['semanal', 'Controle semanal'], ['mensal', 'Fechamento mensal'], ['detalhe', 'Detalhamento por viagem']];
 const pedTopo = (aba, mes, op) => `
     <div class="topo"><div><h1>Pedágios</h1><p class="sub">${esc(mesRot(mes))}</p></div>
@@ -188,8 +189,10 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
     // previsão: custo por caminhão em operação por dia (últimos 14 dias fechados) × caminhões em operação em cada dia restante
     let media = 0, prev = comp, prevMin = comp, prevMax = comp, custoCam = 0, metodo = '';
     const prevDia = {};
-    if (dadosAte && dadosAte < fimMes) {
-      const fimBase = addD(dadosAte, -1), iniBase = addD(fimBase, -13);
+    const refAte = ultPass && ultPass < fimMes && ultPass >= addD(iniD, -7) ? ultPass : null;   // último dia do extrato
+    const iniPrev = refAte ? (refAte >= iniD ? addD(refAte, 1) : iniD) : null;                 // primeiro dia previsto
+    if (refAte) {
+      const fimBase = addD(refAte, -1), iniBase = addD(fimBase, -13);
       const [md, pb] = await Promise.all([api.rpc('viagens_meta_dias', { p_ini: iniBase, p_fim: fimMes }).catch(() => []),
         pedTodos(`data_hora=gte.${new Date(iniBase + 'T00:00:00-03:00').toISOString()}&data_hora=lt.${new Date(addD(fimBase, 1) + 'T00:00:00-03:00').toISOString()}&tipo_uso=eq.PASSAGENS&select=data_hora,valor,debito_credito,tipo_veiculo,fatura&order=id`).catch(() => [])]);
       const CM = Object.fromEntries((md || []).map(x => [x.dia, Number(x.caminhoes ?? x.meta) || 0]));
@@ -200,12 +203,12 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
         custoCam = base.reduce((a, x) => a + x.c, 0) / nTot; metodo = 'caminhoes';
         const r = base.map(x => x.c / x.n).sort((a, b) => a - b), q = f => r[Math.min(r.length - 1, Math.max(0, Math.round(f * (r.length - 1))))];
         let soP = 0, soMin = 0, soMax = 0;
-        for (let d = addD(dadosAte, 1); d <= fimMes; d = addD(d, 1)) { const n = CM[d] ?? CM[fimBase] ?? 0; prevDia[d] = n * custoCam; soP += prevDia[d]; soMin += n * q(.25); soMax += n * q(.75); }
-        prev = comp + soP; prevMin = comp + soMin; prevMax = comp + soMax; media = custoCam * (CM[addD(dadosAte, 1)] ?? 0);
+        for (let d = iniPrev; d <= fimMes; d = addD(d, 1)) { const n = CM[d] ?? CM[fimBase] ?? 0; prevDia[d] = n * custoCam; soP += prevDia[d]; soMin += n * q(.25); soMax += n * q(.75); }
+        prev = comp + soP; prevMin = comp + soMin; prevMax = comp + soMax; media = custoCam * (CM[iniPrev] ?? 0);
       } else {   // sem caminhões cadastrados no painel: média diária dos últimos 7 dias fechados
-        const a7 = addD(fimBase, -6) < iniD ? iniD : addD(fimBase, -6), nd = Math.max(1, (Date.parse(fimBase) - Date.parse(a7)) / 864e5 + 1);
-        media = soma(cam.filter(p => dia(p.data_hora) >= a7 && dia(p.data_hora) <= fimBase)) / nd; metodo = 'media';
-        for (let d = addD(dadosAte, 1); d <= fimMes; d = addD(d, 1)) prevDia[d] = media;
+        const a7 = addD(fimBase, -6), nd = 7;
+        media = Object.entries(cd).filter(([k]) => k >= a7 && k <= fimBase).reduce((a, [, v]) => a + v, 0) / nd; metodo = 'media';
+        for (let d = iniPrev; d <= fimMes; d = addD(d, 1)) prevDia[d] = media;
         prev = prevMin = prevMax = comp + Object.values(prevDia).reduce((a, v) => a + v, 0);
       }
     }
@@ -218,8 +221,15 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       let pv = 0; for (let d = a; d <= b; d = addD(d, 1)) pv += prevDia[d] || 0;
       acum += v + pv; return { a, b, n: sp.length, z: sp.filter(p => !Number(p.valor)).length, v, pv, acum }; });
     const porDia = {}; cam.forEach(p => { const k = dia(p.data_hora); porDia[k] = (porDia[k] || 0) + deb(p); });
-    let acD = 0; const serie = []; for (let d = iniD; d <= fimMes; d = addD(d, 1)) { const real = !dadosAte || d <= dadosAte, v = real ? (porDia[d] || 0) : (prevDia[d] || 0); acD += v; serie.push({ d, v, ac: acD, real }); }
+    let acD = 0; const serie = []; for (let d = iniD; d <= fimMes; d = addD(d, 1)) { const real = iniPrev ? d < iniPrev : true, v = real ? (porDia[d] || 0) : (prevDia[d] || 0); acD += v; serie.push({ d, v, ac: acD, real }); }
     pedGraficoPend = { serie, ad: totAd };
+    // registro da previsão às sextas e sábados (extrato atualizado até quinta-feira); um registro por semana
+    const MARGEM = PED_MARGEM, wd = new Date(hoje + 'T12:00:00Z').getUTCDay(), sxRef = wd === 5 ? hoje : wd === 6 ? addD(hoje, -1) : null;
+    if (!per && metodo && sxRef && sxRef >= iniD && sxRef <= fimMes && refAte >= addD(sxRef, -1))
+      await api.rpc('pedagio_previsao_gravar', { p: { data_ref: sxRef, competencia: mes, previsto: +prev.toFixed(2), previsto_min: +prevMin.toFixed(2), previsto_max: +prevMax.toFixed(2),
+        realizado: +comp.toFixed(2), dados_ate: refAte, custo_caminhao: +custoCam.toFixed(2), metodo } }).catch(() => null);
+    const hist = per ? [] : await api.listar('pedagio_previsoes', `competencia=eq.${mes}&order=data_ref`).catch(() => []);
+    const fechado = ultPass && ultPass >= fimMes;
     const maxW = Math.max(1, ...ws.map(w => w.v + w.pv)), dR = d => d.slice(8, 10) + '/' + d.slice(5, 7);
     const st = !totAd ? ['pd-alerta', `Não há adiantamento de pedágio registrado para ${per ? 'as competências do período' : 'a competência de ' + mesRot(mes)}.`]
       : dif >= 0 ? ['pd-ok', `Previsão dentro do adiantamento. Saldo previsto ao final do ${per ? 'período' : 'mês'}: ${brl(dif)}.`]
@@ -240,7 +250,15 @@ async function pedResumo(tela, aba, mes, de = '', ate = '') {
       <div class="tabela-wrap"><table class="tabela"><thead><tr><th>Semana</th><th class="num">Passagens</th><th class="num">Realizado</th><th class="num">Previsto</th><th class="num">Acumulado</th><th class="num">Saldo do adiantamento</th></tr></thead><tbody>
         ${ws.map(w => `<tr><td>${dR(w.a)} a ${dR(w.b)}${(Date.parse(w.b) - Date.parse(w.a)) / 864e5 + 1 < 7 ? ' <span class="muted">(semana parcial)</span>' : ''}${w.z ? `<div class="pd-alerta" style="font-size:12px">${w.z} ${w.z > 1 ? 'passagens' : 'passagem'} com valor zerado no extrato</div>` : ''}</td><td class="num">${w.n || '—'}</td><td class="num">${w.n ? brl(w.v) : '—'}</td><td class="num">${w.pv ? brl(w.pv) : '—'}</td><td class="num">${brl(w.acum)}</td><td class="num ${totAd && totAd - w.acum < 0 ? 'pd-erro' : ''}">${totAd ? brl(totAd - w.acum) : '—'}</td></tr>`).join('')}
         <tr class="pd-total"><td>Total ${per ? 'do período' : 'do mês'}</td><td class="num">${cam.length}</td><td class="num">${brl(comp)}</td><td class="num">${brl(prev - comp)}</td><td class="num">${brl(prev)}</td><td class="num ${totAd && dif < 0 ? 'pd-erro' : ''}">${totAd ? brl(dif) : '—'}</td></tr></tbody></table></div>
-      <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>Consideram-se apenas as passagens de caminhões, pela data da passagem. Veículos de passeio, mensalidade, tarifas e encargos constam no Fechamento mensal. A previsão corresponde ao valor realizado acrescido, para cada dia restante do período, do número de caminhões em operação (cadastro do Painel logístico) multiplicado pelo custo médio de pedágio por caminhão em operação nos últimos 14 dias fechados do extrato. O último dia do extrato não entra na média, por poder estar incompleto. A faixa considera a variação diária desse custo (do primeiro ao terceiro quartil). Na ausência do cadastro de caminhões, utiliza-se a média diária dos últimos sete dias fechados. As semanas vão de domingo a sábado; a primeira e a última podem ser parciais, conforme o período filtrado. A revisão é realizada às sextas-feiras, após a importação do extrato da semana.</p></details></div>`;
+      <details class="pd-ajuda"><summary>Critérios de cálculo</summary><p>Consideram-se apenas as passagens de caminhões, pela data da passagem. Veículos de passeio, mensalidade, tarifas e encargos constam no Fechamento mensal. A previsão corresponde ao valor realizado acrescido, para cada dia restante do período, do número de caminhões em operação (cadastro do Painel logístico) multiplicado pelo custo médio de pedágio por caminhão em operação nos últimos 14 dias fechados do extrato. O último dia do extrato não entra na média, por poder estar incompleto. A faixa considera a variação diária desse custo (do primeiro ao terceiro quartil). Na ausência do cadastro de caminhões, utiliza-se a média diária dos últimos sete dias fechados. As semanas vão de domingo a sábado; a primeira e a última podem ser parciais, conforme o período filtrado. A revisão é realizada às sextas-feiras, após a importação do extrato da semana.</p></details></div>
+    ${per ? '' : `<div class="cartao"><div class="pd-titulo"><h2 style="margin:0">Acompanhamento da previsão</h2><span class="pd-rot">Margem de tolerância: ${String(MARGEM * 100).replace('.', ',')}% do custo realizado no mês</span></div>
+      <div class="tabela-wrap" style="margin-top:12px"><table class="tabela"><thead><tr><th>Data da previsão</th><th>Extrato até</th><th class="num">Realizado na data</th><th class="num">Previsão do mês</th><th class="num">Faixa</th><th class="num">Realizado do mês</th><th class="num">Diferença</th><th class="num">Erro</th><th>Avaliação</th></tr></thead><tbody>
+        ${hist.map(h => { const pv = Number(h.previsto), er = fechado && comp ? (pv - comp) / comp : null, ok = er !== null && Math.abs(er) <= MARGEM;
+          return `<tr><td>${dataBR(h.data_ref)}</td><td>${h.dados_ate ? dataBR(h.dados_ate) : '—'}</td><td class="num">${brl(h.realizado)}</td><td class="num">${brl(pv)}</td><td class="num">${h.previsto_max != null && Number(h.previsto_max) - Number(h.previsto_min) > 1 ? `${brl(h.previsto_min)} a ${brl(h.previsto_max)}` : '—'}</td>
+            <td class="num">${fechado ? brl(comp) : '<span class="muted">Em apuração</span>'}</td><td class="num">${er === null ? '—' : brl(pv - comp)}</td><td class="num ${er === null ? '' : ok ? 'pd-ok' : 'pd-erro'}">${er === null ? '—' : (er * 100).toFixed(1).replace('.', ',') + '%'}</td>
+            <td>${er === null ? '<span class="muted">Em apuração</span>' : ok ? '<span class="pd-ok">Dentro da margem</span>' : `<span class="pd-erro">Fora da margem (${pv > comp ? 'superestimada' : 'subestimada'})</span>`}</td></tr>`; }).join('')
+          || `<tr><td colspan="9" class="vazio">Não há previsões registradas para ${esc(mesRot(mes))}. O registro ocorre às sextas-feiras, com o extrato atualizado até quinta-feira.</td></tr>`}</tbody></table></div>
+      <details class="pd-ajuda"><summary>Critérios de avaliação</summary><p>A cada sexta-feira, com o extrato Sem Parar atualizado até quinta-feira, a previsão do mês é registrada e não se altera posteriormente. Encerrado o mês, cada previsão registrada é comparada ao custo realizado das passagens de caminhões. O erro corresponde à diferença entre a previsão e o realizado, dividida pelo realizado. Considera-se a previsão dentro da margem quando o erro, em valor absoluto, não ultrapassa ${String(MARGEM * 100).replace('.', ',')}%, o equivalente aproximado a um dia de operação da frota. Previsões fora da margem indicam necessidade de revisão do cadastro de caminhões em operação ou de verificação de passagens não lançadas no extrato.</p></details></div>`}`;
   } else {
     const ENC = ['MULTA', 'JUROS E MORA', 'ATUALIZAÇÃO MONETÁRIA'], outrasL = L.filter(p => !ehPass(p));
     const cats = [['Caminhões – passagens vinculadas a viagens', cam.filter(p => p.viagem_id)], ['Caminhões – passagens não vinculadas a viagens', cam.filter(p => !p.viagem_id)], ['Veículos de passeio', pas],
