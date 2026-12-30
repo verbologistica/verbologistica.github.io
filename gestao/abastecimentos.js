@@ -371,16 +371,16 @@ rota('/operacao/abastecimentos/ver/:id', async (tela, id) => {
 });
 
 async function modalCorrigirAbast(a) {
-  const [pess, cols, forn] = await Promise.all([api.listar('pessoas_sem_login', 'select=id,nome,usuario_id&order=nome').catch(() => []),
-    api.listar('colaboradores', 'select=id,nome,usuario_id,pessoa_sem_login_id&ativo=eq.true&order=nome').catch(() => []),
+  // lista oficial: colaboradores do cadastro do RH (função do banco, disponível também para a torre)
+  const [cols, forn] = await Promise.all([api.rpc('colaboradores_nomes').catch(() => []),
     api.listar('fornecedores', 'select=id,razao_social,nome_fantasia,documento&ativo=eq.true&order=razao_social').catch(() => [])]);
-  // uma lista de pessoas (colaborador do RH + pessoas sem login que não estão no RH)
-  const pessoas = [...cols.map(c => ({ v: 'c:' + c.id, t: c.nome + ' (RH)', sel: c.id === a.colaborador_id })),
-    ...pess.filter(p => !cols.some(c => c.pessoa_sem_login_id === p.id)).map(p => ({ v: 'p:' + p.id, t: p.nome, sel: !a.colaborador_id && p.id === a.pessoa_sem_login_id }))]
-    .sort((x, y) => x.t.localeCompare(y.t, 'pt-BR'));
+  const atualCol = cols.find(c => c.id === a.colaborador_id || (!a.colaborador_id && a.pessoa_sem_login_id && c.pessoa_sem_login_id === a.pessoa_sem_login_id));
+  const opc = c => `<option value="c:${c.id}" ${atualCol?.id === c.id ? 'selected' : ''}>${esc(c.nome)}${c.desligado ? ' (desligado)' : ''}</option>`;
+  const optsPessoa = (atualCol ? '' : `<option value="" selected>${esc(a.motorista || a.motorista_nome || 'Não identificado')} — sem vínculo com o cadastro do RH (selecione o colaborador)</option>`)
+    + `<optgroup label="Motoristas">${cols.filter(c => c.motorista).map(opc).join('')}</optgroup><optgroup label="Demais colaboradores">${cols.filter(c => !c.motorista).map(opc).join('')}</optgroup>`;
   const r = await modal(`<form><h2>Corrigir ${esc(a.numero)}</h2><div class="form">
     <label class="campo">Data<input type="date" name="data" value="${a.data}"></label>
-    <label class="campo largo">Motorista (cadastro)<select name="pessoa">${pessoas.map(p => `<option value="${p.v}" ${p.sel ? 'selected' : ''}>${esc(p.t)}</option>`).join('')}</select>
+    <label class="campo largo">Motorista (cadastro do RH)<select name="pessoa">${optsPessoa}</select>
       <span class="muted">No app: "${esc(a.motorista_nome || '')}". Ao trocar, os próximos lançamentos com esse nome também vão para a pessoa escolhida.</span></label>
     <label class="campo">Placa<input name="placa" value="${esc(a.placa || '')}"></label>
     <label class="campo">Posto<select name="posto_id"><option value="">${esc(a.posto || '—')} (como está)</option>${forn.map(f => `<option value="${f.id}" ${f.id === a.posto_id ? 'selected' : ''}>${esc(rotForn(f))}</option>`).join('')}</select></label>
@@ -404,7 +404,7 @@ async function modalCorrigirAbast(a) {
   const d = {};
   if (r.data && r.data !== a.data) d.data = r.data;
   const [tp, pid] = String(r.pessoa || '').split(':');
-  const atual = a.colaborador_id ? 'c:' + a.colaborador_id : a.pessoa_sem_login_id ? 'p:' + a.pessoa_sem_login_id : '';
+  const atual = atualCol ? 'c:' + atualCol.id : '';
   if (r.pessoa && r.pessoa !== atual) d.pessoa = tp === 'c' ? { colaborador_id: pid } : { pessoa_sem_login_id: pid };
   if (r.placa && r.placa.toUpperCase().replace(/[^A-Z0-9]/g, '') !== a.placa) d.placa = r.placa;
   if (r.posto_id && r.posto_id !== a.posto_id) d.posto_id = r.posto_id;
@@ -440,12 +440,12 @@ async function modalCorrigirAbast(a) {
 // ===================== Lançamento manual (gestão) =====================
 rota('/operacao/abastecimentos/novo', async tela => {
   if (!editaAbast()) { tela.innerHTML = '<div class="cartao vazio">Sem permissão.</div>'; return; }
-  const cads = await api.rpc('app_abastecimento_cadastros').catch(() => ({ motoristas: [], veiculos: [], postos: [] }));
+  const [cads, colsRH] = await Promise.all([api.rpc('app_abastecimento_cadastros').catch(() => ({ motoristas: [], veiculos: [], postos: [] })), api.rpc('colaboradores_nomes').catch(() => [])]);
   tela.innerHTML = `<div class="topo"><div><h1>Lançar abastecimento</h1><p class="sub">Para quando o motorista não lançou no app (ex.: cupom entregue em papel)</p></div></div>
     <form class="cartao" id="f-ab"><div class="form">
       <label class="campo">Data *<input type="date" name="data" required value="${hojeISO()}" max="${hojeISO()}"></label>
       <label class="campo">Hora *<input type="time" name="hora" required></label>
-      <label class="campo largo">Motorista *<select name="motorista" required><option value="">Selecione o colaborador</option>${cads.motoristas.map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label class="campo largo">Motorista *<select name="motorista" required><option value="">Selecione o colaborador</option>${(t => `<optgroup label="Motoristas">${t(colsRH.filter(c => c.motorista))}</optgroup><optgroup label="Demais colaboradores">${t(colsRH.filter(c => !c.motorista))}</optgroup>`)(l => l.filter(c => !c.desligado).map(c => `<option>${esc(c.nome)}</option>`).join(''))}</select></label>
       <label class="campo">Placa *<input name="placa" required list="dl-pl" autocomplete="off"><datalist id="dl-pl">${cads.veiculos.map(v => `<option value="${esc(v.placa)}">${esc(v.modelo || '')}</option>`).join('')}</datalist></label>
       <label class="campo">Posto *<select name="posto" required><option value="">Selecione o posto cadastrado</option>${cads.postos.map(n => `<option>${esc(n)}</option>`).join('')}</select><small class="muted">Não está na lista? Cadastre em Fornecedores (categoria Posto de combustível, "Aparece no app").</small></label>
       <label class="campo largo">Motivo do abastecimento *<input name="motivo" required maxlength="120" placeholder="Ex.: rota Três Lagoas, completar antes da viagem"></label>
