@@ -46,8 +46,8 @@ rota('/romaneios', async tela => {
 rota('/romaneios/novo', async tela => {
   const linha = (i, x = {}) => `<tr data-it>
       <td class="num muted">${String(i).padStart(2, '0')}</td>
-      <td><input name="codigo" value="${esc(x.codigo || '')}" placeholder="Código ou patrimônio"></td>
-      <td><input name="descricao" value="${esc(x.descricao || '')}" placeholder="Descrição do material"></td>
+      <td><input name="codigo" value="${esc(x.codigo || '')}" placeholder="Código ou patrimônio" style="width:100%;min-width:130px"></td>
+      <td><input name="descricao" value="${esc(x.descricao || '')}" placeholder="Descrição do material" style="width:100%;min-width:280px"></td>
       <td><input name="qtd" type="number" step="any" min="0" value="${esc(x.qtd ?? '')}" style="width:80px"></td>
       <td><select name="unid">${UNID_ROM.map(u => `<option ${u === (x.unid || 'un') ? 'selected' : ''}>${u}</option>`).join('')}</select></td>
       <td><select name="retorna"><option value="nao">Não</option><option value="sim" ${x.retorna ? 'selected' : ''}>Sim</option></select></td>
@@ -70,7 +70,7 @@ rota('/romaneios/novo', async tela => {
       <label class="campo">Empresa do portador<input name="portador_empresa" maxlength="120"></label>
       <label class="campo">Placa ou frota<input name="placa_frota" maxlength="30"></label>
       <div class="largo"><h2 style="margin:8px 0 4px">Relação de materiais</h2><p class="muted" style="margin:0 0 8px">Informe o patrimônio ou o número de série quando houver. Para itens que retornam, a data de retorno previsto é obrigatória.</p>
-        <div class="tabela-wrap"><table class="tabela" id="rom-itens"><thead><tr><th>Nº</th><th>Código / patrimônio</th><th>Descrição do material *</th><th>Qtd. *</th><th>Unid.</th><th>Retorna?</th><th>Retorno previsto</th><th></th></tr></thead>
+        <div style="overflow-x:auto"><table class="tabela" id="rom-itens" style="min-width:900px"><thead><tr><th>Nº</th><th>Código / patrimônio</th><th>Descrição do material *</th><th>Qtd. *</th><th>Unid.</th><th>Retorna?</th><th>Retorno previsto</th><th></th></tr></thead>
           <tbody>${[1, 2, 3].map(i => linha(i)).join('')}</tbody></table></div>
         <button type="button" class="btn peq" id="rom-mais" style="margin-top:8px">+ Adicionar item</button></div>
       <label class="campo largo">Observações<textarea name="observacoes" rows="3" maxlength="600"></textarea></label>
