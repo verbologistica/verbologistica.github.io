@@ -4,6 +4,7 @@
 // Operação importa a planilha do cliente e confere → fecha e envia ao financeiro → financeiro decide divergências e valida.
 // Viagem validada fica "Conferida" e travada; só muda por estorno (pedido pela operação, aprovado pelo financeiro/administrador).
 const ST_VF = { aberto: ['Aguardando planilha do cliente', 'amarelo'], em_conferencia: ['Operação conferindo', 'azul'], no_financeiro: ['Com o financeiro', 'azul'], validado: ['Validado', 'verde'], substituido: ['Substituído pelo fechamento diário', ''] };
+const VF_DEC = { aceitar: 'Aceito o dado do cliente', manter: 'Mantido o dado do sistema (CT-e)', contestar: 'Contestado' };
 const SIT_VFI = { ok: ['Confere', 'verde'], divergente: ['Divergência', 'vermelho'], sem_viagem: ['Não está no sistema', 'vermelho'], fora_planilha: ['Não veio na planilha', 'amarelo'] };
 const vfOp = () => tem('administrador', 'operacao'), vfFin = () => tem('administrador', 'financeiro');
 const vfPer = f => f.periodo_ini === f.periodo_fim ? dataBR(f.periodo_ini) : `${dataBR(f.periodo_ini)} a ${dataBR(f.periodo_fim)}`;
@@ -183,8 +184,8 @@ rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
             <td data-r="Saída">${v?.saida_em ? dataHoraBR(v.saida_em) : '—'}</td><td data-r="Chegada">${d.chegada ? dataHoraBR(d.chegada) : v?.chegada_em ? dataHoraBR(v.chegada_em) : '—'}</td><td data-r="Peso líq." class="num">${d.peso_liquido != null ? Number(d.peso_liquido).toLocaleString('pt-BR') + ' t' : '—'}</td>
             <td data-r="Valor cliente" class="num">${d.valor != null ? brl(d.valor) : '—'}</td><td data-r="ICMS" class="num">${v?.icms_valor != null ? brl(v.icms_valor) : '—'}</td><td data-r="Pedágio" class="num">${v && PED[v.id] ? `<a href="javascript:void 0" data-pedv="${v.id}">${brl(PED[v.id])}</a>` : '—'}</td><td data-r="Situação">${tagSt(SIT_VFI, i.situacao)}</td>
             <td data-r="O que difere">${dvs.length ? dvs.map(x => `<div${x.auto ? ' class="muted"' : ''}>${esc(x.rotulo)}: ${vfFmt(x.campo, x.sistema)} → <b>${vfFmt(x.campo, x.cliente)}</b>${x.auto ? ' <span class="tag">ajustado</span>' : ''}</div>`).join('') : '—'}</td>
-            <td data-r="Decisão">${i.decisao ? `<span class="tag ${i.decisao === 'aceitar' ? 'verde' : 'vermelho'}">${i.decisao === 'aceitar' ? 'Aceito o dado do cliente' : 'Contestado'}</span>${i.decisao_obs ? `<div class="muted">${esc(i.decisao_obs)}</div>` : ''}${val && st === 'no_financeiro' ? ` <button class="btn peq" data-dec="${i.id}">Mudar</button>` : ''}`
-              : i.situacao === 'divergente' && val && st === 'no_financeiro' ? `<button class="btn ok peq" data-ac="${i.id}">Aceitar</button> <button class="btn perigo peq" data-dec="${i.id}">Contestar</button>`
+            <td data-r="Decisão">${i.decisao ? `<span class="tag ${i.decisao === 'contestar' ? 'vermelho' : 'verde'}">${VF_DEC[i.decisao] || i.decisao}</span>${i.decisao_obs ? `<div class="muted">${esc(i.decisao_obs)}</div>` : ''}${val && st === 'no_financeiro' ? ` <button class="btn peq" data-dec="${i.id}">Mudar</button>` : ''}`
+              : i.situacao === 'divergente' && val && st === 'no_financeiro' ? `<button class="btn ok peq" data-ac="${i.id}">Aceitar</button> <button class="btn peq" data-dec="${i.id}" data-dec-ini="manter">Manter o sistema</button> <button class="btn perigo peq" data-dec="${i.id}">Contestar</button>`
               : i.situacao === 'fora_planilha' ? '<span class="muted">vai para o próximo fechamento</span>' : '—'}</td></tr>`; }).join('')}</tbody></table></div>`
       : noFech.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Viagem</th><th>NF</th><th>CT-e</th><th>Saída</th><th>Chegada</th><th class="num">Frete</th><th class="num">ICMS</th><th class="num">Pedágio</th><th>Situação</th></tr></thead><tbody>
         ${noFech.map(v => `<tr class="clicavel" onclick="location.hash='#/operacao/viagens/ver/${v.id}'"><td data-r="Viagem"><b>${esc(v.numero)}</b> <span class="muted">${esc(v.eq?.codigo_frota || '')}</span></td><td data-r="NF">${esc(v.nf_numero || '—')}</td><td data-r="CT-e">${esc(v.cte_numero || '—')}</td>
@@ -219,9 +220,9 @@ rota('/operacao/fechamentos/ver/:id', async (tela, id) => {
   $$('[data-ac]', tela).forEach(b => b.onclick = () => ocupado(b, async () => { try { await api.rpc('vf_decidir', { p_item: b.dataset.ac, p_decisao: 'aceitar' }); navegar(); } catch (err) { falha(err); } }));
   $$('[data-dec]', tela).forEach(b => b.onclick = async () => {
     const r = await modal(`<form><h2>Decisão sobre a divergência</h2><div class="form">
-      <label class="campo largo">Decisão<select name="dec"><option value="contestar">Contestar com o cliente (a viagem volta para o próximo fechamento)</option><option value="aceitar">Aceitar o dado do cliente (o sistema é corrigido)</option></select></label>
-      <label class="campo largo">Motivo / observação<textarea name="obs" placeholder="Obrigatório para contestar"></textarea></label></div>
-      <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Salvar</button></div></form>`, { validar: d => d.dec === 'contestar' && !d.obs ? 'Informe o motivo da contestação.' : null });
+      <label class="campo largo">Decisão<select name="dec"><option value="manter" ${b.dataset.decIni === 'manter' ? 'selected' : ''}>Manter o dado do sistema (CT-e): a viagem segue na cobrança sem alteração</option><option value="contestar" ${b.dataset.decIni === 'manter' ? '' : 'selected'}>Contestar com o cliente (a viagem volta para o próximo fechamento)</option><option value="aceitar">Aceitar o dado do cliente (o sistema é corrigido)</option></select></label>
+      <label class="campo largo">Motivo / observação<textarea name="obs" placeholder="Obrigatório para manter o sistema ou contestar. Ex.: valor conforme o CT-e emitido"></textarea></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn prim">Salvar</button></div></form>`, { validar: d => d.dec !== 'aceitar' && !d.obs ? 'Informe o motivo da decisão.' : null });
     if (!r) return; try { await api.rpc('vf_decidir', { p_item: b.dataset.dec, p_decisao: r.dec, p_obs: r.obs || null }); navegar(); } catch (err) { falha(err); } });
 
   $('#vf-dev')?.addEventListener('click', async () => { const m = await confirmar('Devolver o fechamento à operação?', { comMotivo: true, botao: 'Devolver' }); if (!m) return;
@@ -382,9 +383,9 @@ async function vfPdf(f, its, V, S) {
       return [i.linha ?? '-', v ? `${v.numero}${v.eq?.codigo_frota ? ' · ' + v.eq.codigo_frota : ''}` : '-', d.nf || v?.nf_numero || '-', d.cte || v?.cte_numero || '-', d.placa || '-', v?.saida_em ? dataHoraBR(v.saida_em) : '-',
         d.chegada ? dataHoraBR(d.chegada) : v?.chegada_em ? dataHoraBR(v.chegada_em) : '-', d.peso_liquido != null ? Number(d.peso_liquido).toLocaleString('pt-BR') : '-',
         d.valor != null ? brl(d.valor) : '-', v ? brl(v.valor_frete || 0) : '-', v?.icms_valor != null ? brl(v.icms_valor) : '-', v && S.PED?.[v.id] ? brl(S.PED[v.id]) : '-', SIT_VFI[i.situacao]?.[0] || i.situacao,
-        i.decisao ? (i.decisao === 'aceitar' ? 'Aceito' : 'Contestado') + (i.decisao_obs ? ': ' + i.decisao_obs : '') : i.situacao === 'fora_planilha' ? 'Próximo fechamento' : '-']; }),
+        i.decisao ? (VF_DEC[i.decisao] || i.decisao) + (i.decisao_obs ? ': ' + i.decisao_obs : '') : i.situacao === 'fora_planilha' ? 'Próximo fechamento' : '-']; }),
     { didParseCell: c => { if (c.section !== 'body' || c.column.index !== 12) return; const s = its[c.row.index]?.situacao; c.cell.styles.fontStyle = 'bold'; c.cell.styles.textColor = s === 'ok' ? C.verde : s === 'fora_planilha' ? C.cinza : C.verm; } });
-  const difs = its.flatMap(i => (i.divergencias || []).map(x => [V[i.viagem_id]?.numero || '-', txt(x.rotulo), txt(vfFmt(x.campo, x.sistema)).replace(/&[a-z#0-9]+;/g, ''), txt(vfFmt(x.campo, x.cliente)).replace(/&[a-z#0-9]+;/g, ''), x.auto ? 'Ajustado automaticamente' : i.decisao === 'aceitar' ? 'Aceito o dado do cliente' : i.decisao === 'contestar' ? 'Contestado' : 'Pendente']));
+  const difs = its.flatMap(i => (i.divergencias || []).map(x => [V[i.viagem_id]?.numero || '-', txt(x.rotulo), txt(vfFmt(x.campo, x.sistema)).replace(/&[a-z#0-9]+;/g, ''), txt(vfFmt(x.campo, x.cliente)).replace(/&[a-z#0-9]+;/g, ''), x.auto ? 'Ajustado automaticamente' : VF_DEC[i.decisao] || 'Pendente']));
   if (difs.length) { titulo('Diferenças encontradas'); tabela(['Viagem', 'Campo', 'No sistema', 'Pelo cliente', 'Tratamento'], difs); }
   titulo('Responsáveis');
   const h1 = S.ult('Conferência fechada'), h2 = S.ult('Validado');
