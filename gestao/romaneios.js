@@ -26,12 +26,12 @@ rota('/romaneios', async tela => {
   tela.innerHTML = `
     <div class="topo"><div><h1>Romaneios</h1><p class="sub">Controle de entrada e saída de materiais da base, com ciência dos responsáveis e acompanhamento do retorno</p></div>
       <a class="btn prim" href="#/romaneios/novo">+ Emitir romaneio</a></div>
-    <div class="kpis">
+    <div class="grade" style="margin-bottom:14px">
       <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">em aberto (aguardando via da portaria ou retorno)</div></div>
       <div class="cartao kpi ${venc.length ? 'alerta' : ''}"><div class="n">${venc.length}</div><div class="r">com retorno previsto vencido</div></div>
       <div class="cartao kpi ${meusAg.length ? 'alerta' : ''}"><div class="n">${meusAg.length}</div><div class="r">emitidos por mim em aberto</div></div></div>
     <div class="abas" style="margin:0 0 12px">${ABAS.map(([k, t]) => `<a href="#/romaneios?aba=${k}" class="${aba === k ? 'ativa' : ''}">${t}</a>`).join('')}</div>
-    <div class="cartao">${ls.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Nº</th><th>Emissão</th><th>Movimentação</th><th>Finalidade</th><th>Remetente → Destinatário</th><th>Itens</th><th>Emitido por</th><th>Situação</th></tr></thead><tbody>
+    <div class="cartao" id="rom-lista">${ls.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Nº</th><th>Emissão</th><th>Movimentação</th><th>Finalidade</th><th>Remetente → Destinatário</th><th>Itens</th><th>Emitido por</th><th>Situação</th></tr></thead><tbody>
       ${ls.map(r => { const it = itensRom(r), nRet = it.filter(i => i.retorna).length, quem = nomes[r.criado_por]?.nome || '—';
         return `<tr class="clicavel" data-rom="${r.id}" onclick="location.hash='#/romaneios/ver/${r.id}'"${fAttr('quem', quem)}${fAttr('sit', ST_ROM[r.status]?.[0])}${fAttr('mov', r.movimentacao === 'saida' ? 'Saída' : 'Entrada')}${fAttr('data', r.data_emissao)}${fAttr('busca', [r.numero, r.remetente, r.destinatario, r.portador_nome, r.placa_frota, quem, ...it.map(i => i.descricao + ' ' + (i.codigo || ''))].join(' '))}>
           <td data-r="Nº" class="nowrap"><b>${esc(r.numero)}</b></td><td data-r="Emissão" class="nowrap">${dataBR(r.data_emissao)}</td>
@@ -40,7 +40,7 @@ rota('/romaneios', async tela => {
           <td data-r="Itens">${it.length}${nRet ? ` <span class="muted">· ${nRet} a retornar</span>` : ''}</td><td data-r="Emitido por">${esc(quem)}</td>
           <td data-r="Situação">${tagRom(r.status)}${vencidoRom(r) ? ' <span class="tag vermelho">Retorno vencido</span>' : ''}</td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="vazio">Nenhum romaneio nesta guia.</div>'}</div>`;
-  filtroLocal(tela, { itens: 'tbody tr[data-rom]', antes: '.cartao:last-child', campos: [{ k: 'mov', rotulo: 'Movimentação' }, { k: 'sit', rotulo: 'Situação' }, { k: 'quem', rotulo: 'Emitido por' }], periodo: true, rotuloPeriodo: 'Emissão' });
+  filtroLocal(tela, { itens: 'tbody tr[data-rom]', antes: '#rom-lista', campos: [{ k: 'mov', rotulo: 'Movimentação' }, { k: 'sit', rotulo: 'Situação' }, { k: 'quem', rotulo: 'Emitido por' }], periodo: true, rotuloPeriodo: 'Emissão' });
 });
 
 // ---------- emitir ----------
