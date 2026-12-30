@@ -891,9 +891,9 @@ function casaLogin(titulo, sub, corpo) {
 
 function telaLogin(msg = '') {
   const h = new Date().getHours(), sauda = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  $('#app').innerHTML = casaLogin(`${sauda}!`, 'Acesse com seu e-mail (ou CPF) e senha.', `
+  $('#app').innerHTML = casaLogin(`${sauda}!`, 'Acesse com seu e-mail, CPF ou usuário e a senha.', `
       <form id="f-login" class="capa-form" novalidate>
-        <label class="capa-campo"><span>E-mail ou CPF</span><div class="capa-in">${ic('carta')}<input name="email" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="username" placeholder="seu.nome@empresa.com.br ou CPF" required></div></label>
+        <label class="capa-campo"><span>E-mail, CPF ou usuário</span><div class="capa-in">${ic('carta')}<input name="email" type="text" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="username" placeholder="seu.nome@empresa.com.br ou CPF" required></div></label>
         <label class="capa-campo"><span>Senha</span><div class="capa-in">${ic('cadeado')}<input name="senha" type="password" autocomplete="current-password" placeholder="••••••••" required>
           <button type="button" class="capa-olho" id="ver-senha" aria-label="Mostrar senha" title="Mostrar senha">${ic('olho')}</button></div></label>
         <div id="msg" class="${msg.startsWith('!') ? 'erro-txt' : 'muted'}" role="status">${esc(msg.replace(/^!/, ''))}</div>
@@ -906,7 +906,7 @@ function telaLogin(msg = '') {
   f.onsubmit = async e => {
     e.preventDefault();
     const d = formDados(f);
-    if (!d.email || !d.senha) { $('#msg').className = 'erro-txt'; $('#msg').textContent = 'Informe e-mail (ou CPF) e senha.'; return; }
+    if (!d.email || !d.senha) { $('#msg').className = 'erro-txt'; $('#msg').textContent = 'Informe o login (e-mail, CPF ou usuário) e a senha.'; return; }
     await ocupado(e.submitter, async () => {
       try { await api.entrar(loginDigitado(d.email), d.senha); await iniciar(); }
       catch (err) { $('#msg').className = 'erro-txt'; $('#msg').textContent = err.message; }
@@ -915,7 +915,7 @@ function telaLogin(msg = '') {
   $('#primeiro').onclick = async e => {
     const email = f.email.value.trim();
     if (!email) { $('#msg').className = 'erro-txt'; $('#msg').textContent = 'Digite seu e-mail acima e clique de novo.'; return; }
-    if (ehLoginCPF(loginDigitado(email))) { $('#msg').className = 'muted'; $('#msg').textContent = 'Quem entra com CPF recebe o link de acesso pelo WhatsApp: peça ao administrador do sistema para enviar.'; return; }
+    if (ehLoginInterno(loginDigitado(email))) { $('#msg').className = 'muted'; $('#msg').textContent = 'Quem entra com CPF ou usuário recebe o link de acesso pelo WhatsApp: peça ao administrador do sistema para enviar.'; return; }
     await ocupado(e.target, async () => {
       try { await api.enviarLink(email); $('#msg').className = 'muted';
             $('#msg').textContent = 'Enviamos um link para ' + email + '. Abra o e-mail e clique no link para criar sua senha.'; }

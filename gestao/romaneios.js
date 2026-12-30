@@ -114,7 +114,7 @@ rota('/romaneios/ver/:id', async (tela, id) => {
   const it = itensRom(r), hoje = hojeISO();
   const campo = (rot, v) => `<div><div class="muted">${rot}</div><b>${esc(v || '—')}</b></div>`;
   tela.innerHTML = `
-    <div class="topo"><div><h1>Romaneio ${esc(r.numero)}</h1><p class="sub">${tagRom(r.status)}${vencidoRom(r) ? ' <span class="tag vermelho">Retorno vencido</span>' : ''} · emitido em ${dataBR(r.data_emissao)} por ${esc(nomes[r.criado_por]?.nome || '—')}${r.concluido_em ? ' · concluído em ' + dataHoraBR(r.concluido_em) : ''}${r.cancelado_em ? ' · cancelado em ' + dataHoraBR(r.cancelado_em) : ''}</p></div>
+    <div class="topo"><div><h1>Romaneio ${esc(r.numero)}</h1><p class="sub">${tagRom(r.status)}${vencidoRom(r) ? ' <span class="tag vermelho">Retorno vencido</span>' : ''} · emitido em ${dataBR(r.data_emissao)} por ${esc(nomes[r.criado_por]?.nome || '—')}${r.concluido_em ? ' · encerrado em ' + dataHoraBR(r.concluido_em) + ' por ' + esc(nomes[r.concluido_por]?.nome || '—') + (r.porteiro_nome ? ' (porteiro: ' + esc(r.porteiro_nome) + ')' : '') : ''}${r.cancelado_em ? ' · cancelado em ' + dataHoraBR(r.cancelado_em) : ''}</p></div>
       <div class="acoes"><button class="btn" id="rom-pdf">⬇ PDF em três vias</button>
         ${encerra ? '<button class="btn prim" id="rom-concluir">Anexar via assinada e encerrar</button>' : ''}
         ${dono && !['concluido', 'cancelado'].includes(r.status) ? '<button class="btn perigo" id="rom-cancelar">Cancelar romaneio</button>' : ''}
@@ -138,13 +138,16 @@ rota('/romaneios/ver/:id', async (tela, id) => {
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar</button></div></form>`, { validar: d => !d.arquivos?.length ? 'Escolha um arquivo.' : null });
     if (!x) return; try { await anexar(x.arquivos); aviso('Anexado.'); navegar(); } catch (err) { falha(err); }
   });
+  const pelaPortaria = tem('portaria') && r.criado_por !== estado.usuario.id;
   $('#rom-concluir')?.addEventListener('click', async () => {
     const x = await modal(`<form><h2>Encerrar o romaneio ${esc(r.numero)}</h2>
       <p class="muted">Anexe a via assinada do romaneio (imagem ou PDF)${r.status === 'aguardando_retorno' ? ', com o controle de retorno preenchido pela portaria' : ''}. Após o anexo, o romaneio é encerrado.</p>
-      <div class="form"><label class="campo largo">Via assinada *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
-      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar e encerrar</button></div></form>`, { validar: d => !d.arquivos?.length ? 'Anexe a via assinada.' : null });
+      <div class="form">${pelaPortaria ? '<label class="campo largo">Porteiro responsável (nome completo) *<input name="porteiro" required maxlength="120" autocomplete="off"></label>' : ''}
+        <label class="campo largo">Via assinada *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar e encerrar</button></div></form>`,
+      { validar: d => pelaPortaria && String(d.porteiro || '').trim().split(/\s+/).length < 2 ? 'Informe o nome completo do porteiro responsável.' : !d.arquivos?.length ? 'Anexe a via assinada.' : null });
     if (!x) return;
-    try { await anexar(x.arquivos); await api.rpc('romaneio_concluir', { p_id: id }); aviso(`Romaneio ${r.numero} encerrado.`); navegar(); } catch (err) { falha(err); }
+    try { await anexar(x.arquivos); await api.rpc('romaneio_concluir', { p_id: id, p_porteiro: pelaPortaria ? x.porteiro : null }); aviso(`Romaneio ${r.numero} encerrado.`); navegar(); } catch (err) { falha(err); }
   });
   $('#rom-cancelar')?.addEventListener('click', async () => {
     const m = await confirmar(`Cancelar o romaneio ${r.numero}? Informe o motivo: fica registrado.`, { comMotivo: true, botao: 'Cancelar romaneio' });

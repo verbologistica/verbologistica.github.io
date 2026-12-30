@@ -6,14 +6,20 @@ const APP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
 const DOMINIO_CPF = 'cpf.verbologistica.com.br';
 const emailDoCPF = cpf => String(cpf || '').replace(/\D/g, '') + '@' + DOMINIO_CPF;
 const ehLoginCPF = e => String(e || '').toLowerCase().endsWith('@' + DOMINIO_CPF);
-const emailReal = e => ehLoginCPF(e) ? '' : (e || '');
-const loginDe = u => ehLoginCPF(u?.email) ? 'CPF ' + String(u.email).split('@')[0].replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : (u?.email || '');
-// o que a pessoa digita na tela de entrada: e-mail ou CPF
-const loginDigitado = v => { v = String(v || '').trim(); const d = v.replace(/\D/g, ''); return !v.includes('@') && d.length === 11 ? emailDoCPF(d) : v.toLowerCase(); };
+// Acesso compartilhado sem e-mail (ex.: portaria terceirizada): o login interno é <usuario>@usuario.verbologistica.com.br — nunca recebe e-mail
+const DOMINIO_USU = 'usuario.verbologistica.com.br';
+const emailDoUsuario = n => String(n || '').trim().toLowerCase() + '@' + DOMINIO_USU;
+const ehLoginUsu = e => String(e || '').toLowerCase().endsWith('@' + DOMINIO_USU);
+const ehLoginInterno = e => ehLoginCPF(e) || ehLoginUsu(e);
+const emailReal = e => ehLoginInterno(e) ? '' : (e || '');
+const loginDe = u => ehLoginCPF(u?.email) ? 'CPF ' + String(u.email).split('@')[0].replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : ehLoginUsu(u?.email) ? 'usuário ' + String(u.email).split('@')[0] : (u?.email || '');
+// o que a pessoa digita na tela de entrada: e-mail, CPF ou nome de usuário (acesso compartilhado)
+const loginDigitado = v => { v = String(v || '').trim(); const d = v.replace(/\D/g, ''); if (v.includes('@')) return v.toLowerCase();
+  if (d.length === 11 && /^[\d.\s-]+$/.test(v)) return emailDoCPF(d); return /^[a-z][a-z0-9._-]{2,30}$/i.test(v) ? emailDoUsuario(v) : v.toLowerCase(); };
 const SESSAO_KEY = 'vg_sessao';
 
 const MENSAGENS = {
-  'Invalid login credentials': 'E-mail (ou CPF) ou senha incorretos.',
+  'Invalid login credentials': 'Login (e-mail, CPF ou usuário) ou senha incorretos.',
   'Email not confirmed': 'E-mail ainda não confirmado. Use "Primeiro acesso".',
   'User not found': 'Usuário não encontrado.',
   'Password should be at least 6 characters.': 'A senha precisa ter pelo menos 6 caracteres.',
