@@ -26,7 +26,7 @@ rota('/romaneios', async tela => {
   tela.innerHTML = `
     <div class="topo"><div><h1>Romaneios</h1><p class="sub">Controle de entrada e saída de materiais da base, com ciência dos responsáveis e acompanhamento do retorno</p></div>
       <a class="btn prim" href="#/romaneios/novo">+ Emitir romaneio</a></div>
-    <div class="grade" style="margin-bottom:14px">
+    <div class="grade" style="margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(105px,1fr))">
       <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">em aberto (aguardando via da portaria ou retorno)</div></div>
       <div class="cartao kpi ${venc.length ? 'alerta' : ''}"><div class="n">${venc.length}</div><div class="r">com retorno previsto vencido</div></div>
       <div class="cartao kpi ${meusAg.length ? 'alerta' : ''}"><div class="n">${meusAg.length}</div><div class="r">emitidos por mim em aberto</div></div></div>
