@@ -600,6 +600,18 @@ function aplicarGuias(tela, telaAtual) {
 // compara pelo caminho, sem os filtros (?status=…): "Compras a receber" (#/compras/pedidos?status=a_receber) libera #/compras/pedidos
 const baseHref = x => String(x || '').split('?')[0];
 const telaPermitida = h => { const r = '#' + h; return !MENU.some(i => i[0] !== 'grupo' && i[0] !== 'sub' && baseHref(i[1]) === r) || menu().some(i => baseHref(i[1]) === r); };
+// Barra inferior do celular: só atalhos de telas liberadas para a pessoa; sem reembolsos/aprovações, usa os primeiros itens do menu dela
+function htmlBarraBaixo(pend, atual, ehMot) {
+  const pode = h => menu().some(i => i[0] !== 'grupo' && i[0] !== 'sub' && baseHref(i[1]) === h);
+  const it = [['#/inicio', 'Início', 'inicio', atual.startsWith('#/inicio')]];
+  if (pode('#/reembolsos')) it.push(['#/reembolsos/novo', 'Lançar', 'mais', atual.startsWith('#/reembolsos/novo')]);
+  if (!ehMot && pode('#/aprovacoes')) it.push(['#/aprovacoes', `Aprovar${pend.aprovar ? ` (${pend.aprovar})` : ''}`, 'aprovar', atual.startsWith('#/aprovacoes')]);
+  if (pode('#/reembolsos')) it.push(['#/reembolsos', 'Meus', 'recibo', atual === '#/reembolsos']);
+  for (const i of menu()) { if (it.length >= 4) break; if (i[0] === 'grupo' || i[0] === 'sub' || it.some(x => baseHref(x[0]) === baseHref(i[1]))) continue;
+    it.push([i[1], i[0], i[3] || 'documento', atual === i[1] || atual.startsWith(baseHref(i[1]) + '/') || atual.startsWith(baseHref(i[1]) + '?')]); }
+  return `<nav class="barra-baixo" aria-label="Menu rápido">${it.map(([h, t, ic, at]) => `<a href="${h}" class="${at ? 'ativo' : ''}"><span class="ic">${ico(ic)}</span>${esc(t)}</a>`).join('')}
+      <a href="#/menu"><span class="ic">${ico('menu')}</span>Menu</a></nav>`;
+}
 // perfis e telas liberadas são relidos a cada minuto (e na hora, quando uma tela é negada): não precisa sair e entrar de novo
 let _acessoEm = 0;
 // tela marcada no acesso personalizado = a pessoa usa a tela: empresta o perfil do setor da tela (tabela tela_perfis, a mesma do banco)
@@ -690,13 +702,7 @@ async function desenharCasca() {
     // já desenhada: atualiza só o menu e a barra de baixo, mantendo a rolagem do menu
     const lat = $('.lateral', casca), y = lat.scrollTop;
     $('.menu', lat).innerHTML = htmlMenu(pend, melhor); ligarMenu(lat); lat.scrollTop = y;
-    const bb = $('#app .barra-baixo'); if (bb) bb.outerHTML = `<nav class="barra-baixo" aria-label="Menu rápido">
-      <a href="#/inicio" class="${atual.startsWith('#/inicio') ? 'ativo' : ''}"><span class="ic">${ico('inicio')}</span>Início</a>
-      <a href="#/reembolsos/novo" class="${atual.startsWith('#/reembolsos/novo') ? 'ativo' : ''}"><span class="ic">${ico('mais')}</span>Lançar</a>
-      ${ehMot ? '' : `<a href="#/aprovacoes" class="${atual.startsWith('#/aprovacoes') ? 'ativo' : ''}"><span class="ic">${ico('aprovar')}</span>Aprovar${pend.aprovar ? ` (${pend.aprovar})` : ''}</a>`}
-      <a href="#/reembolsos" class="${atual === '#/reembolsos' ? 'ativo' : ''}"><span class="ic">${ico('recibo')}</span>Meus</a>
-      <a href="#/menu"><span class="ic">${ico('menu')}</span>Menu</a>
-    </nav>`;
+    const bb = $('#app .barra-baixo'); if (bb) bb.outerHTML = htmlBarraBaixo(pend, atual, ehMot);
     if (!$('#tela').children.length) $('#tela').innerHTML = '<div class="carregando">Carregando…</div>';
     return;
   }
@@ -712,13 +718,7 @@ async function desenharCasca() {
       </nav>
       <main class="conteudo" id="tela"><div class="carregando">Carregando…</div></main>
     </div>
-<nav class="barra-baixo" aria-label="Menu rápido">
-      <a href="#/inicio" class="${atual.startsWith('#/inicio') ? 'ativo' : ''}"><span class="ic">${ico('inicio')}</span>Início</a>
-      <a href="#/reembolsos/novo" class="${atual.startsWith('#/reembolsos/novo') ? 'ativo' : ''}"><span class="ic">${ico('mais')}</span>Lançar</a>
-      ${ehMot ? '' : `<a href="#/aprovacoes" class="${atual.startsWith('#/aprovacoes') ? 'ativo' : ''}"><span class="ic">${ico('aprovar')}</span>Aprovar${pend.aprovar ? ` (${pend.aprovar})` : ''}</a>`}
-      <a href="#/reembolsos" class="${atual === '#/reembolsos' ? 'ativo' : ''}"><span class="ic">${ico('recibo')}</span>Meus</a>
-      <a href="#/menu"><span class="ic">${ico('menu')}</span>Menu</a>
-    </nav>`;
+${htmlBarraBaixo(pend, atual, ehMot)}`;
   ligarMenu($('.lateral'));
   // deixa o item da tela atual visível no menu na primeira vez
   $('.lateral a.ativo')?.scrollIntoView({ block: 'nearest' });
