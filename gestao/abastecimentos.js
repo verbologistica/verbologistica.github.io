@@ -389,11 +389,17 @@ async function modalCorrigirAbast(a) {
     <label class="campo">Litros<input name="litros" inputmode="decimal" value="${n2(a.litros, 3)}"></label>
     <label class="campo">Valor (R$)<input name="valor" inputmode="decimal" value="${n2(a.valor_total)}"></label>
     <label class="campo">Hodômetro (km)<input name="km" inputmode="numeric" value="${a.km ?? ''}"></label>
+    ${/^Diesel/.test(a.combustivel || '') ? `<label class="check largo" style="align-items:flex-start"><input type="checkbox" name="add_arla"><span><b>Incluir ARLA 32 do mesmo cupom</b><br><span class="muted">Para quando o ARLA não foi lançado, nem neste abastecimento nem separadamente. O sistema cria o lançamento de ARLA vinculado a este cupom, com a mesma data, placa, motorista, posto e forma de pagamento.</span></span></label>
+    <div class="largo form" id="cor-arla" hidden style="padding:0"><label class="campo">Litros de ARLA *<input name="arla_litros" inputmode="decimal" placeholder="0,000"></label><label class="campo">Valor do ARLA (R$) *<input name="arla_valor" inputmode="decimal" placeholder="0,00"></label>
+      <label class="check largo"><input type="checkbox" name="arla_desconta"> O valor lançado no diesel inclui o ARLA (descontar o valor do ARLA do diesel)</label></div>` : ''}
     <label class="campo">Quem pagou<select name="forma"><option value="faturado" ${a.forma_pagamento === 'faturado' ? 'selected' : ''}>Empresa (fatura do posto)</option><option value="motorista" ${a.forma_pagamento === 'motorista' ? 'selected' : ''}>Motorista (reembolso)</option></select></label>
     <label class="campo largo">Motivo da correção *<textarea name="motivo" required placeholder="Ex.: valor conferido na foto do cupom"></textarea></label></div>
     <p class="muted">Trocar "quem pagou" move o lançamento: de Empresa para Reembolso, sai da fatura do posto e vira reembolso para aprovação; o contrário cancela o reembolso e entra na fatura. Tudo fica no histórico.</p>
     <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Salvar correção</button></div></form>`,
-    { aoAbrir: raiz => ligarLub($('form', raiz)), validar: d => ehLub(d.combustivel) && (d.lubrificante || '').trim().length < 3 ? 'Descreva o tipo de lubrificante.' : null });
+    { aoAbrir: raiz => { const f = $('form', raiz); ligarLub(f); if (f.add_arla) { const s2 = () => { $('#cor-arla', raiz).hidden = !f.add_arla.checked; }; f.add_arla.addEventListener('change', s2); s2(); } },
+      validar: d => ehLub(d.combustivel) && (d.lubrificante || '').trim().length < 3 ? 'Descreva o tipo de lubrificante.'
+        : d.add_arla && (!(num(d.arla_litros) > 0) || !(num(d.arla_valor) > 0)) ? 'Informe litros e valor do ARLA.'
+        : d.add_arla && d.arla_desconta && !((num(d.valor) ?? Number(a.valor_total)) - num(d.arla_valor) > 0) ? 'O valor do ARLA é maior que o valor lançado no diesel.' : null });
   if (!r) return;
   const d = {};
   if (r.data && r.data !== a.data) d.data = r.data;
@@ -408,8 +414,27 @@ async function modalCorrigirAbast(a) {
   if (num(r.valor) !== Number(a.valor_total)) d.valor_total = num(r.valor);
   const km = r.km === '' ? null : Number(String(r.km).replace(/\D/g, '')); if (km !== a.km) d.km = km;
   if (r.forma !== a.forma_pagamento) d.forma_pagamento = r.forma;
-  if (!Object.keys(d).length) return aviso('Nada foi alterado.', true);
-  try { const res = await api.rpc('abastecimento_corrigir', { p_id: a.id, p_dados: d, p_motivo: r.motivo }); aviso('Corrigido: ' + (res.alteracoes || []).join('; ')); navegar(); } catch (err) { falha(err); }
+  const arla = r.add_arla ? { litros: num(r.arla_litros), valor: num(r.arla_valor) } : null;
+  if (arla && r.arla_desconta) d.valor_total = Math.round(((d.valor_total ?? Number(a.valor_total)) - arla.valor) * 100) / 100;
+  if (!Object.keys(d).length && !arla) return aviso('Nada foi alterado.', true);
+  try {
+    if (arla) {   // evita lançar ARLA em duplicidade: procura ARLA da mesma placa num intervalo de 12 h
+      const t0 = new Date(Date.parse(a.data_hora) - 12 * 36e5).toISOString(), t1 = new Date(Date.parse(a.data_hora) + 12 * 36e5).toISOString();
+      const ja = await api.listar('abastecimentos', `placa=eq.${encodeURIComponent(a.placa || '')}&combustivel=eq.${encodeURIComponent('ARLA 32')}&status=neq.cancelado&data_hora=gte.${t0}&data_hora=lte.${t1}&select=numero,litros,valor_total`).catch(() => []);
+      if (ja.length && !(await confirmar(`Já existe ARLA lançado para ${a.placa} perto deste horário (${ja.map(x => `${x.numero} · ${brl(x.valor_total)}`).join(', ')}). Lançar mesmo assim?`, { botao: 'Lançar ARLA' }))) return;
+    }
+    const msgs = [];
+    if (Object.keys(d).length) { const res = await api.rpc('abastecimento_corrigir', { p_id: a.id, p_dados: d, p_motivo: r.motivo }); msgs.push('Corrigido: ' + (res.alteracoes || []).join('; ')); }
+    if (arla) {
+      const [y] = await api.inserir('abastecimentos', { data_hora: a.data_hora, motorista_nome: a.motorista_nome || a.motorista, placa: a.placa, posto_nome: a.posto, ...(a.posto_id ? { posto_id: a.posto_id } : {}), ...(a.colaborador_id ? { colaborador_id: a.colaborador_id } : {}), ...(a.pessoa_sem_login_id ? { pessoa_sem_login_id: a.pessoa_sem_login_id } : {}),
+        combustivel: 'ARLA 32', litros: arla.litros, valor_total: arla.valor, km: null, observacao: `ARLA do mesmo cupom do diesel ${a.numero}, incluído na correção: ${r.motivo}`,
+        motivo: a.motivo || r.motivo, forma_pagamento: d.forma_pagamento || a.forma_pagamento, origem: 'sistema' });
+      const anx = await api.listar('anexos', `entidade=eq.abastecimento&entidade_id=eq.${a.id}&cancelado_em=is.null&select=caminho_arquivo,nome_original,tipo_mime,tamanho_bytes`).catch(() => []);
+      for (const x of anx) await api.inserir('anexos', { entidade: 'abastecimento', entidade_id: y.id, caminho_arquivo: x.caminho_arquivo, nome_original: x.nome_original, tipo_mime: x.tipo_mime, tamanho_bytes: x.tamanho_bytes, enviado_por: estado.usuario.id }).catch(() => null);
+      msgs.push(`ARLA ${y.numero || ''} lançado (${brl(arla.valor)}).`);
+    }
+    aviso(msgs.join(' ')); navegar();
+  } catch (err) { falha(err); }
 }
 
 // ===================== Lançamento manual (gestão) =====================
