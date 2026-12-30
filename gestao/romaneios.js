@@ -1,34 +1,35 @@
 // Verbo Gestão — Romaneios de entrada e saída de materiais (Ana, 30/12/2026)
 // Qualquer usuário emite; numeração automática (ROM-0001…); PDF no papel timbrado em três vias.
-// Romaneio com item a retornar fica "Aguardando retorno" até quem o emitiu anexar o canhoto assinado e concluir.
+// Todo romaneio fica em aberto até a via assinada (imagem ou PDF) ser anexada por quem o emitiu ou pela portaria; com item a retornar, fica "Aguardando retorno".
 'use strict';
 
-const ST_ROM = { emitido: ['Emitido', 'azul'], aguardando_retorno: ['Aguardando retorno', 'amarelo'], concluido: ['Concluído', 'verde'], cancelado: ['Cancelado', ''] };
+const ST_ROM = { emitido: ['Aguardando via assinada', 'amarelo'], aguardando_retorno: ['Aguardando retorno', 'amarelo'], concluido: ['Concluído', 'verde'], cancelado: ['Cancelado', ''] };
 const FIN_ROM = [['manutencao', 'Manutenção'], ['emprestimo', 'Empréstimo'], ['transferencia', 'Transferência entre bases'], ['devolucao', 'Devolução'], ['descarte', 'Descarte'], ['venda', 'Venda'], ['outra', 'Outra']];
 const UNID_ROM = ['un', 'pç', 'kg', 'm', 'L', 'cx', 'jg'];
 const VIAS_ROM = ['1ª via – Portaria', '2ª via – Portador', '3ª via – Setor solicitante'];
 const tagRom = s => `<span class="tag ${ST_ROM[s]?.[1] || ''}">${ST_ROM[s]?.[0] || s}</span>`;
 const finRom = r => r.finalidade === 'outra' ? `Outra: ${r.finalidade_outra || '—'}` : (FIN_ROM.find(f => f[0] === r.finalidade)?.[1] || r.finalidade);
 const itensRom = r => Array.isArray(r.itens) ? r.itens : [];
+const abertoRom = r => ['emitido', 'aguardando_retorno'].includes(r.status);
 const vencidoRom = r => r.status === 'aguardando_retorno' && itensRom(r).some(i => i.retorna && i.retorno_previsto && i.retorno_previsto < hojeISO());
 const qtdRom = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
 // ---------- lista ----------
 rota('/romaneios', async tela => {
-  const ABAS = [['todos', 'Todos'], ['aguardando', 'Aguardando retorno'], ['meus', 'Emitidos por mim'], ['encerrados', 'Encerrados']];
+  const ABAS = [['todos', 'Todos'], ['abertos', 'Em aberto'], ['meus', 'Emitidos por mim'], ['encerrados', 'Encerrados']];
   const aba = ABAS.some(a => a[0] === estado.params.get('aba')) ? estado.params.get('aba') : 'todos';
-  const filtro = { todos: 'status=neq.cancelado', aguardando: 'status=eq.aguardando_retorno', meus: `criado_por=eq.${estado.usuario.id}`, encerrados: 'status=in.(emitido,concluido,cancelado)' }[aba];
+  const filtro = { todos: 'status=neq.cancelado', abertos: 'status=in.(emitido,aguardando_retorno)', meus: `criado_por=eq.${estado.usuario.id}`, encerrados: 'status=in.(concluido,cancelado)' }[aba];
   const [ls, us, todosAg] = await Promise.all([api.listar('romaneios', `${filtro}&order=criado_em.desc&limit=1000`), usuarios(),
-    api.listar('romaneios', 'status=eq.aguardando_retorno&select=id,itens,status,criado_por').catch(() => [])]);
+    api.listar('romaneios', 'status=in.(emitido,aguardando_retorno)&select=id,itens,status,criado_por').catch(() => [])]);
   const nomes = porId(us);
   const venc = todosAg.filter(vencidoRom), meusAg = todosAg.filter(r => r.criado_por === estado.usuario.id);
   tela.innerHTML = `
     <div class="topo"><div><h1>Romaneios</h1><p class="sub">Controle de entrada e saída de materiais da base, com ciência dos responsáveis e acompanhamento do retorno</p></div>
       <a class="btn prim" href="#/romaneios/novo">+ Emitir romaneio</a></div>
     <div class="kpis">
-      <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">aguardando retorno</div></div>
+      <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">em aberto (aguardando via assinada ou retorno)</div></div>
       <div class="cartao kpi ${venc.length ? 'alerta' : ''}"><div class="n">${venc.length}</div><div class="r">com retorno previsto vencido</div></div>
-      <div class="cartao kpi ${meusAg.length ? 'alerta' : ''}"><div class="n">${meusAg.length}</div><div class="r">emitidos por mim aguardando o canhoto</div></div></div>
+      <div class="cartao kpi ${meusAg.length ? 'alerta' : ''}"><div class="n">${meusAg.length}</div><div class="r">emitidos por mim em aberto</div></div></div>
     <div class="abas" style="margin:0 0 12px">${ABAS.map(([k, t]) => `<a href="#/romaneios?aba=${k}" class="${aba === k ? 'ativa' : ''}">${t}</a>`).join('')}</div>
     <div class="cartao">${ls.length ? `<div class="tabela-wrap"><table class="responsiva"><thead><tr><th>Nº</th><th>Emissão</th><th>Movimentação</th><th>Finalidade</th><th>Remetente → Destinatário</th><th>Itens</th><th>Emitido por</th><th>Situação</th></tr></thead><tbody>
       ${ls.map(r => { const it = itensRom(r), nRet = it.filter(i => i.retorna).length, quem = nomes[r.criado_por]?.nome || '—';
@@ -59,7 +60,6 @@ rota('/romaneios/novo', async tela => {
       <h2 class="largo" style="margin:0">Identificação</h2>
       <label class="campo">Movimentação *<select name="movimentacao" required><option value="saida">Saída</option><option value="entrada">Entrada</option></select></label>
       <label class="campo">Finalidade *<select name="finalidade" required><option value="">Selecione</option>${FIN_ROM.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
-      <label class="campo" id="fin-outra" hidden>Especifique a finalidade *<input name="finalidade_outra" maxlength="120"></label>
       <h2 class="largo" style="margin:8px 0 0">Movimentação</h2>
       <label class="campo">Remetente (empresa ou setor) *<input name="remetente" required maxlength="120"></label>
       <label class="campo">Destinatário (empresa ou setor) *<input name="destinatario" required maxlength="120"></label>
@@ -78,7 +78,6 @@ rota('/romaneios/novo', async tela => {
     </form>`;
   const f = $('#f-rom'), tb = $('#rom-itens tbody');
   const renumera = () => $$('tr[data-it]', tb).forEach((tr, k) => { tr.cells[0].textContent = String(k + 1).padStart(2, '0'); });
-  f.finalidade.onchange = () => { $('#fin-outra').hidden = f.finalidade.value !== 'outra'; f.finalidade_outra.required = f.finalidade.value === 'outra'; };
   $('#rom-mais').onclick = () => { tb.insertAdjacentHTML('beforeend', linha($$('tr[data-it]', tb).length + 1)); };
   tb.addEventListener('click', e => { const b = e.target.closest('[data-rem]'); if (!b) return; if ($$('tr[data-it]', tb).length > 1) { b.closest('tr').remove(); renumera(); } else b.closest('tr').querySelectorAll('input').forEach(i => { i.value = ''; }); });
   tb.addEventListener('change', e => { if (e.target.name !== 'retorna') return; const d = e.target.closest('tr').querySelector('[name=retorno_previsto]'); d.disabled = e.target.value !== 'sim'; d.required = e.target.value === 'sim'; if (d.disabled) d.value = ''; });
@@ -91,12 +90,12 @@ rota('/romaneios/novo', async tela => {
     const inc = itens.findIndex(i => !i.descricao || !(i.qtd > 0)); if (inc >= 0) return aviso(`Item ${inc + 1}: informe a descrição e a quantidade.`, true);
     const semData = itens.findIndex(i => i.retorna && !i.retorno_previsto); if (semData >= 0) return aviso(`Item ${semData + 1}: informe a data de retorno previsto.`, true);
     const d = formDados(f);
-    if (d.finalidade === 'outra' && !d.finalidade_outra) return aviso('Especifique a finalidade.', true);
+    if (d.finalidade === 'outra' && !d.finalidade_outro) return aviso('Especifique a finalidade.', true);
     await ocupado(e.submitter, async () => {
       try {
         const campos = ['movimentacao', 'finalidade', 'remetente', 'destinatario', 'responsavel_solicitacao', 'endereco_destino', 'portador_nome', 'portador_documento', 'portador_empresa', 'placa_frota', 'observacoes'];
         const reg = Object.fromEntries(campos.map(k => [k, d[k] || null]));
-        reg.finalidade_outra = d.finalidade === 'outra' ? d.finalidade_outra : null; reg.itens = itens;
+        reg.finalidade_outra = d.finalidade === 'outra' ? d.finalidade_outro : null; reg.itens = itens;
         const [r] = await api.inserir('romaneios', reg);
         aviso(`Romaneio ${r.numero} emitido.`);
         await pdfRomaneio(r).catch(err => falha(err));
@@ -111,16 +110,16 @@ rota('/romaneios/ver/:id', async (tela, id) => {
   const r = await api.um('romaneios', `id=eq.${id}`);
   if (!r) { tela.innerHTML = '<div class="cartao vazio">Romaneio não encontrado.</div>'; return; }
   const [us, anx] = await Promise.all([usuarios(), htmlAnexos('romaneio', id)]);
-  const nomes = porId(us), dono = r.criado_por === estado.usuario.id || tem('administrador');
+  const nomes = porId(us), dono = r.criado_por === estado.usuario.id || tem('administrador'), encerra = abertoRom(r) && (r.criado_por === estado.usuario.id || tem('portaria'));
   const it = itensRom(r), hoje = hojeISO();
   const campo = (rot, v) => `<div><div class="muted">${rot}</div><b>${esc(v || '—')}</b></div>`;
   tela.innerHTML = `
     <div class="topo"><div><h1>Romaneio ${esc(r.numero)}</h1><p class="sub">${tagRom(r.status)}${vencidoRom(r) ? ' <span class="tag vermelho">Retorno vencido</span>' : ''} · emitido em ${dataBR(r.data_emissao)} por ${esc(nomes[r.criado_por]?.nome || '—')}${r.concluido_em ? ' · concluído em ' + dataHoraBR(r.concluido_em) : ''}${r.cancelado_em ? ' · cancelado em ' + dataHoraBR(r.cancelado_em) : ''}</p></div>
       <div class="acoes"><button class="btn" id="rom-pdf">⬇ PDF em três vias</button>
-        ${dono && r.status === 'aguardando_retorno' ? '<button class="btn prim" id="rom-concluir">Anexar canhoto e concluir</button>' : ''}
+        ${encerra ? '<button class="btn prim" id="rom-concluir">Anexar via assinada e encerrar</button>' : ''}
         ${dono && !['concluido', 'cancelado'].includes(r.status) ? '<button class="btn perigo" id="rom-cancelar">Cancelar romaneio</button>' : ''}
         <a class="btn" href="#/romaneios">Voltar</a></div></div>
-    ${r.status === 'aguardando_retorno' ? `<div class="cartao" style="border-left:4px solid var(--amarelo, #E2B93B)"><b>Romaneio em aberto.</b> Há itens com retorno previsto. O romaneio permanece em aberto até que ${r.criado_por === estado.usuario.id ? 'você anexe' : 'o emitente anexe'} o canhoto assinado que comprova a entrega e conclua o registro.</div>` : ''}
+    ${abertoRom(r) ? `<div class="cartao" style="border-left:4px solid var(--amarelo, #E2B93B)"><b>Romaneio em aberto.</b> ${r.status === 'aguardando_retorno' ? 'Há itens com retorno previsto. ' : ''}O romaneio permanece em aberto até que o emitente ou a portaria anexe a via assinada (imagem ou PDF) e encerre o registro.</div>` : ''}
     ${r.status === 'cancelado' ? `<div class="cartao" style="border-left:4px solid #9AA3A8"><b>Motivo do cancelamento:</b> ${esc(r.motivo_cancelamento || '—')}</div>` : ''}
     <div class="cartao"><h2>Identificação e movimentação</h2><div class="form">
       ${campo('Movimentação', r.movimentacao === 'saida' ? 'Saída' : 'Entrada')}${campo('Finalidade', finRom(r))}${campo('Data de emissão', dataBR(r.data_emissao))}
@@ -130,7 +129,7 @@ rota('/romaneios/ver/:id', async (tela, id) => {
     <div class="cartao"><h2>Relação de materiais</h2><div class="tabela-wrap"><table class="tabela"><thead><tr><th>Nº</th><th>Código / patrimônio</th><th>Descrição do material</th><th class="num">Qtd.</th><th>Unid.</th><th>Retorna?</th><th>Retorno previsto</th></tr></thead><tbody>
       ${it.map((i, k) => `<tr><td>${String(k + 1).padStart(2, '0')}</td><td>${esc(i.codigo || '—')}</td><td>${esc(i.descricao)}</td><td class="num">${qtdRom(i.qtd)}</td><td>${esc(i.unid || '')}</td><td>${i.retorna ? 'Sim' : 'Não'}</td>
         <td>${i.retorno_previsto ? dataBR(i.retorno_previsto) + (r.status === 'aguardando_retorno' && i.retorno_previsto < hoje ? ' <span class="tag vermelho">vencido</span>' : '') : '—'}</td></tr>`).join('')}</tbody></table></div></div>
-    <div class="cartao"><h2>Canhoto e anexos</h2>${anx}${dono && r.status !== 'cancelado' && r.status !== 'aguardando_retorno' ? ' <button class="btn peq" id="rom-anexar" style="margin-top:6px">+ Anexar</button>' : ''}</div>`;
+    <div class="cartao"><h2>Vias assinadas e anexos</h2>${anx}${r.status === 'concluido' && (dono || tem('portaria')) ? ' <button class="btn peq" id="rom-anexar" style="margin-top:6px">+ Anexar</button>' : ''}</div>`;
   const anexar = async arquivos => { for (const f of arquivos || []) { const caminho = `romaneio/${id}/${Date.now()}-${nomeArquivo(f.name)}`; await api.enviarArquivo(caminho, f);
     await api.inserir('anexos', { entidade: 'romaneio', entidade_id: id, caminho_arquivo: caminho, nome_original: f.name, tipo_mime: f.type || 'application/octet-stream', tamanho_bytes: f.size, enviado_por: estado.usuario.id }); } };
   $('#rom-pdf').onclick = e => ocupado(e.currentTarget, () => pdfRomaneio(r).catch(falha));
@@ -140,12 +139,12 @@ rota('/romaneios/ver/:id', async (tela, id) => {
     if (!x) return; try { await anexar(x.arquivos); aviso('Anexado.'); navegar(); } catch (err) { falha(err); }
   });
   $('#rom-concluir')?.addEventListener('click', async () => {
-    const x = await modal(`<form><h2>Concluir o romaneio ${esc(r.numero)}</h2>
-      <p class="muted">Anexe o canhoto assinado (foto ou PDF) que comprova a entrega e o retorno dos itens. Após a conclusão, o romaneio é encerrado.</p>
-      <div class="form"><label class="campo largo">Canhoto assinado *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
-      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar e concluir</button></div></form>`, { validar: d => !d.arquivos?.length ? 'Anexe o canhoto assinado.' : null });
+    const x = await modal(`<form><h2>Encerrar o romaneio ${esc(r.numero)}</h2>
+      <p class="muted">Anexe a via assinada do romaneio (imagem ou PDF)${r.status === 'aguardando_retorno' ? ', com o controle de retorno preenchido pela portaria' : ''}. Após o anexo, o romaneio é encerrado.</p>
+      <div class="form"><label class="campo largo">Via assinada *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
+      <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar e encerrar</button></div></form>`, { validar: d => !d.arquivos?.length ? 'Anexe a via assinada.' : null });
     if (!x) return;
-    try { await anexar(x.arquivos); await api.rpc('romaneio_concluir', { p_id: id }); aviso(`Romaneio ${r.numero} concluído.`); navegar(); } catch (err) { falha(err); }
+    try { await anexar(x.arquivos); await api.rpc('romaneio_concluir', { p_id: id }); aviso(`Romaneio ${r.numero} encerrado.`); navegar(); } catch (err) { falha(err); }
   });
   $('#rom-cancelar')?.addEventListener('click', async () => {
     const m = await confirmar(`Cancelar o romaneio ${r.numero}? Informe o motivo: fica registrado.`, { comMotivo: true, botao: 'Cancelar romaneio' });
@@ -193,7 +192,10 @@ async function pdfRomaneio(r) {
     y = secao('Identificação', y);
     y = linhaCampos(y, 10, [{ r: 'Nº do romaneio', v: r.numero, w: 42 }, { r: 'Data de emissão', v: dataBR(r.data_emissao), w: 42 },
       { r: 'Movimentação', w: LW - 84, fn: (x, yy) => { x = marca(x, yy, r.movimentacao === 'saida', 'Saída'); marca(x, yy, r.movimentacao === 'entrada', 'Entrada'); } }]);
-    y = linhaCampos(y, 10, [{ r: 'Finalidade', w: LW, fn: (x, yy) => { FIN_ROM.forEach(([k, t]) => { x = marca(x, yy, r.finalidade === k, k === 'outra' ? 'Outra' + (r.finalidade === 'outra' && r.finalidade_outra ? ': ' + r.finalidade_outra : '') : t); }); } }]);
+    const espec = r.finalidade === 'outra' && r.finalidade_outra ? r.finalidade_outra : '';
+    y = linhaCampos(y, espec ? 14 : 10, [{ r: 'Finalidade', w: LW, fn: (x, yy, w) => { FIN_ROM.forEach(([k, t]) => { x = marca(x, yy, r.finalidade === k, t); });
+      if (espec) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...C.cinza); doc.text('Especificação: ', ML + 2, yy + 4.2);
+        const xx = ML + 2 + doc.getTextWidth('Especificação: '); doc.setTextColor(...C.texto); doc.text(doc.splitTextToSize(espec, ML + LW - 2 - xx)[0], xx, yy + 4.2); } } }]);
     y += 4;
     y = secao('Movimentação', y);
     y = linhaCampos(y, 10, [{ r: 'Remetente (empresa ou setor)', v: r.remetente, w: 70 }, { r: 'Destinatário (empresa ou setor)', v: r.destinatario, w: LW - 70 }]);
@@ -213,16 +215,16 @@ async function pdfRomaneio(r) {
     doc.text('Unidades: un (unidade), pç (peça), kg (quilograma), m (metro), L (litro), cx (caixa), jg (jogo).', ML, y); y += 4.5;
 
     garante(17, via); y = secao('Observações', y);
-    caixa(ML, y, LW, 11); valor(r.observacoes || '', ML + 2, y + 4.5, LW - 4, 2); y += 15;
+    caixa(ML, y, LW, 10); valor(r.observacoes || '', ML + 2, y + 4.3, LW - 4, 2); y += 13.5;
 
-    garante(30, via); y = secao('Autorização e ciência', y);
+    garante(28, via); y = secao('Autorização e ciência', y);
     const aw = LW / 3;
     [['Gestor responsável pela liberação', 'Nome legível e setor'], ['Portaria', 'Nome legível'], ['Portador', 'Nome legível e setor']].forEach(([t, s], k) => {
-      const x = ML + k * aw; caixa(x, y, aw, 24); doc.setDrawColor(...C.cinza); doc.setLineWidth(0.2); doc.line(x + 6, y + 11, x + aw - 6, y + 11);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...C.texto); doc.text(t, x + aw / 2, y + 14.5, { align: 'center' });
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...C.cinza); doc.text(s, x + aw / 2, y + 17.8, { align: 'center' });
-      doc.text('Data: ___/___/_____   Hora: ___:___', x + aw / 2, y + 21.6, { align: 'center' }); });
-    y += 28;
+      const x = ML + k * aw; caixa(x, y, aw, 22.5); doc.setDrawColor(...C.cinza); doc.setLineWidth(0.2); doc.line(x + 6, y + 10, x + aw - 6, y + 10);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...C.texto); doc.text(t, x + aw / 2, y + 13.3, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...C.cinza); doc.text(s, x + aw / 2, y + 16.5, { align: 'center' });
+      doc.text('Data: ___/___/_____   Hora: ___:___', x + aw / 2, y + 20.2, { align: 'center' }); });
+    y += 26.5;
 
     garante(26, via); y = secao('Controle de retorno', y, 'Preenchimento pela portaria');
     y = linhaCampos(y, 10, [{ r: 'Data e hora do retorno', v: '___/___/_____   ___:___', w: 42 }, { r: 'Conferido por', v: '', w: 42 },

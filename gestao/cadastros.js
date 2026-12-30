@@ -138,7 +138,7 @@ const PERFIS = [['administrador', 'Administrador', 'Configura tudo'], ['diretori
                 ['motorista', 'Motorista', 'Abastecimentos e reembolsos de viagem'], ['operacao', 'Operação', 'Equipamentos, documentos da frota e clientes'],
                 ['manutencao', 'Manutenção', 'OS, preventivas, pneus, km e custos da frota'], ['almoxarifado', 'Almoxarifado', 'Estoque, requisições, EPI e patrimônio'],
                 ['rh', 'RH', 'Colaboradores, admissões, documentos e modelos'], ['dp', 'DP', 'Folha, descontos, benefícios e rescisões'],
-                ['ssma', 'SSMA', 'Saúde e segurança: ASO, acidentes/CAT, inspeções, DDS e extintores'], ['qualidade', 'Qualidade', 'Documentos, não conformidades, auditorias e indicadores']];
+                ['ssma', 'SSMA', 'Saúde e segurança: ASO, acidentes/CAT, inspeções, DDS e extintores'], ['qualidade', 'Qualidade', 'Documentos, não conformidades, auditorias e indicadores'], ['portaria', 'Portaria', 'Romaneios: conferência e encerramento de romaneios de todos os usuários']];
 const SETORES = ['Administrativo', 'Comercial', 'Diretoria', 'Financeiro', 'Frota', 'Operação', 'Qualidade', 'Recursos Humanos'];
 const soDigitos = v => String(v || '').replace(/\D/g, '');
 function cpfValido(c) {
