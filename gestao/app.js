@@ -398,6 +398,7 @@ const MENU = [
   ['Início', '#/inicio', null, 'inicio'],
   ['Aprovações', '#/aprovacoes', null, 'aprovar', 'aprovar'],
   ['Planos de ação', '#/planos', null, 'bandeira', 'acoes_pendentes'],
+  ['Romaneios', '#/romaneios', null, 'caminhao'],
   ['grupo', 'Meu espaço', 'usuario'],
   ['Meus reembolsos', '#/reembolsos', null, 'recibo', 'devolvidos', true],
   ['Meus adiantamentos', '#/adiantamentos', null, 'dinheiro', null, true],
