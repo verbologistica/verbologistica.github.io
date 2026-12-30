@@ -1,12 +1,12 @@
 // Verbo Gestão — Romaneios de entrada e saída de materiais (Ana, 30/12/2026)
-// Qualquer usuário emite; numeração automática (ROM-0001…); PDF no papel timbrado em três vias.
-// Todo romaneio fica em aberto até a via assinada (imagem ou PDF) ser anexada por quem o emitiu ou pela portaria; com item a retornar, fica "Aguardando retorno".
+// Qualquer usuário emite; numeração automática (ROM-0001…); PDF no papel timbrado em duas vias (portaria e portador).
+// Todo romaneio fica em aberto até a via da portaria assinada (imagem ou PDF) ser anexada por quem o emitiu ou pela portaria; com item a retornar, fica "Aguardando retorno".
 'use strict';
 
-const ST_ROM = { emitido: ['Aguardando via assinada', 'amarelo'], aguardando_retorno: ['Aguardando retorno', 'amarelo'], concluido: ['Concluído', 'verde'], cancelado: ['Cancelado', ''] };
+const ST_ROM = { emitido: ['Aguardando via da portaria', 'amarelo'], aguardando_retorno: ['Aguardando retorno', 'amarelo'], concluido: ['Concluído', 'verde'], cancelado: ['Cancelado', ''] };
 const FIN_ROM = [['manutencao', 'Manutenção'], ['emprestimo', 'Empréstimo'], ['transferencia', 'Transferência entre bases'], ['devolucao', 'Devolução'], ['descarte', 'Descarte'], ['venda', 'Venda'], ['outra', 'Outra']];
 const UNID_ROM = ['un', 'pç', 'kg', 'm', 'L', 'cx', 'jg'];
-const VIAS_ROM = ['1ª via – Portaria', '2ª via – Portador', '3ª via – Setor solicitante'];
+const VIAS_ROM = ['1ª via – Portaria', '2ª via – Portador'];
 const tagRom = s => `<span class="tag ${ST_ROM[s]?.[1] || ''}">${ST_ROM[s]?.[0] || s}</span>`;
 const finRom = r => r.finalidade === 'outra' ? `Outra: ${r.finalidade_outra || '—'}` : (FIN_ROM.find(f => f[0] === r.finalidade)?.[1] || r.finalidade);
 const itensRom = r => Array.isArray(r.itens) ? r.itens : [];
@@ -27,7 +27,7 @@ rota('/romaneios', async tela => {
     <div class="topo"><div><h1>Romaneios</h1><p class="sub">Controle de entrada e saída de materiais da base, com ciência dos responsáveis e acompanhamento do retorno</p></div>
       <a class="btn prim" href="#/romaneios/novo">+ Emitir romaneio</a></div>
     <div class="kpis">
-      <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">em aberto (aguardando via assinada ou retorno)</div></div>
+      <div class="cartao kpi"><div class="n">${todosAg.length}</div><div class="r">em aberto (aguardando via da portaria ou retorno)</div></div>
       <div class="cartao kpi ${venc.length ? 'alerta' : ''}"><div class="n">${venc.length}</div><div class="r">com retorno previsto vencido</div></div>
       <div class="cartao kpi ${meusAg.length ? 'alerta' : ''}"><div class="n">${meusAg.length}</div><div class="r">emitidos por mim em aberto</div></div></div>
     <div class="abas" style="margin:0 0 12px">${ABAS.map(([k, t]) => `<a href="#/romaneios?aba=${k}" class="${aba === k ? 'ativa' : ''}">${t}</a>`).join('')}</div>
@@ -55,7 +55,7 @@ rota('/romaneios/novo', async tela => {
       <td><input name="retorno_previsto" type="date" value="${esc(x.retorno_previsto || '')}" ${x.retorna ? '' : 'disabled'}></td>
       <td><button type="button" class="btn peq" data-rem title="Remover linha">×</button></td></tr>`;
   tela.innerHTML = `
-    <div class="topo"><div><h1>Emitir romaneio</h1><p class="sub">O número é atribuído automaticamente na emissão. O PDF é gerado em três vias para assinatura: portaria, portador e setor solicitante.</p></div></div>
+    <div class="topo"><div><h1>Emitir romaneio</h1><p class="sub">O número é atribuído automaticamente na emissão. O PDF é gerado em duas vias: a da portaria, que registra o retorno e deve ser anexada para o encerramento, e a do portador.</p></div></div>
     <form class="cartao form" id="f-rom">
       <h2 class="largo" style="margin:0">Identificação</h2>
       <label class="campo">Movimentação *<select name="movimentacao" required><option value="saida">Saída</option><option value="entrada">Entrada</option></select></label>
@@ -115,11 +115,11 @@ rota('/romaneios/ver/:id', async (tela, id) => {
   const campo = (rot, v) => `<div><div class="muted">${rot}</div><b>${esc(v || '—')}</b></div>`;
   tela.innerHTML = `
     <div class="topo"><div><h1>Romaneio ${esc(r.numero)}</h1><p class="sub">${tagRom(r.status)}${vencidoRom(r) ? ' <span class="tag vermelho">Retorno vencido</span>' : ''} · emitido em ${dataBR(r.data_emissao)} por ${esc(nomes[r.criado_por]?.nome || '—')}${r.concluido_em ? ' · encerrado em ' + dataHoraBR(r.concluido_em) + ' por ' + esc(nomes[r.concluido_por]?.nome || '—') + (r.porteiro_nome ? ' (porteiro: ' + esc(r.porteiro_nome) + ')' : '') : ''}${r.cancelado_em ? ' · cancelado em ' + dataHoraBR(r.cancelado_em) : ''}</p></div>
-      <div class="acoes"><button class="btn" id="rom-pdf">⬇ PDF em três vias</button>
-        ${encerra ? '<button class="btn prim" id="rom-concluir">Anexar via assinada e encerrar</button>' : ''}
+      <div class="acoes"><button class="btn" id="rom-pdf">⬇ PDF em duas vias</button>
+        ${encerra ? '<button class="btn prim" id="rom-concluir">Anexar via da portaria e encerrar</button>' : ''}
         ${dono && !['concluido', 'cancelado'].includes(r.status) ? '<button class="btn perigo" id="rom-cancelar">Cancelar romaneio</button>' : ''}
         <a class="btn" href="#/romaneios">Voltar</a></div></div>
-    ${abertoRom(r) ? `<div class="cartao" style="border-left:4px solid var(--amarelo, #E2B93B)"><b>Romaneio em aberto.</b> ${r.status === 'aguardando_retorno' ? 'Há itens com retorno previsto. ' : ''}O romaneio permanece em aberto até que o emitente ou a portaria anexe a via assinada (imagem ou PDF) e encerre o registro.</div>` : ''}
+    ${abertoRom(r) ? `<div class="cartao" style="border-left:4px solid var(--amarelo, #E2B93B)"><b>Romaneio em aberto.</b> ${r.status === 'aguardando_retorno' ? 'Há itens com retorno previsto. ' : ''}O romaneio permanece em aberto até que o emitente ou a portaria anexe a via da portaria assinada (imagem ou PDF), com o controle de retorno preenchido, e encerre o registro.</div>` : ''}
     ${r.status === 'cancelado' ? `<div class="cartao" style="border-left:4px solid #9AA3A8"><b>Motivo do cancelamento:</b> ${esc(r.motivo_cancelamento || '—')}</div>` : ''}
     <div class="cartao"><h2>Identificação e movimentação</h2><div class="form">
       ${campo('Movimentação', r.movimentacao === 'saida' ? 'Saída' : 'Entrada')}${campo('Finalidade', finRom(r))}${campo('Data de emissão', dataBR(r.data_emissao))}
@@ -141,11 +141,11 @@ rota('/romaneios/ver/:id', async (tela, id) => {
   const pelaPortaria = tem('portaria') && r.criado_por !== estado.usuario.id;
   $('#rom-concluir')?.addEventListener('click', async () => {
     const x = await modal(`<form><h2>Encerrar o romaneio ${esc(r.numero)}</h2>
-      <p class="muted">Anexe a via assinada do romaneio (imagem ou PDF)${r.status === 'aguardando_retorno' ? ', com o controle de retorno preenchido pela portaria' : ''}. Após o anexo, o romaneio é encerrado.</p>
+      <p class="muted">Anexe a 1ª via (via da portaria) assinada, em imagem ou PDF${r.status === 'aguardando_retorno' ? ', com o controle de retorno preenchido' : ''}. Após o anexo, o romaneio é encerrado.</p>
       <div class="form">${pelaPortaria ? '<label class="campo largo">Porteiro responsável (nome completo) *<input name="porteiro" required maxlength="120" autocomplete="off"></label>' : ''}
-        <label class="campo largo">Via assinada *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
+        <label class="campo largo">Via da portaria assinada *<input type="file" name="arquivos" multiple accept="application/pdf,image/*" required></label></div>
       <div class="rodape"><button type="button" class="btn" data-fechar>Voltar</button><button class="btn prim">Anexar e encerrar</button></div></form>`,
-      { validar: d => pelaPortaria && String(d.porteiro || '').trim().split(/\s+/).length < 2 ? 'Informe o nome completo do porteiro responsável.' : !d.arquivos?.length ? 'Anexe a via assinada.' : null });
+      { validar: d => pelaPortaria && String(d.porteiro || '').trim().split(/\s+/).length < 2 ? 'Informe o nome completo do porteiro responsável.' : !d.arquivos?.length ? 'Anexe a via da portaria assinada.' : null });
     if (!x) return;
     try { await anexar(x.arquivos); await api.rpc('romaneio_concluir', { p_id: id, p_porteiro: pelaPortaria ? x.porteiro : null }); aviso(`Romaneio ${r.numero} encerrado.`); navegar(); } catch (err) { falha(err); }
   });
@@ -156,7 +156,7 @@ rota('/romaneios/ver/:id', async (tela, id) => {
   });
 });
 
-// ---------- PDF no papel timbrado, em três vias ----------
+// ---------- PDF no papel timbrado, em duas vias ----------
 async function pdfRomaneio(r) {
   const E = (await empresasL().catch(() => []))[0] || {};
   await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
@@ -235,7 +235,7 @@ async function pdfRomaneio(r) {
     y = linhaCampos(y, 10, [{ r: 'Divergências encontradas e providências', v: '', w: LW }]);
     y += 4;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...C.cinza);
-    doc.text(doc.splitTextToSize('Emissão em três vias: 1ª via – Portaria  ·  2ª via – Portador  ·  3ª via – Setor solicitante. Materiais com retorno previsto e não devolvidos na data devem ser comunicados ao responsável pela liberação.', LW), ML, y);
+    doc.text(doc.splitTextToSize('Emissão em duas vias: 1ª via – Portaria (registra o retorno e é anexada ao sistema para o encerramento)  ·  2ª via – Portador. Materiais com retorno previsto e não devolvidos na data devem ser comunicados ao responsável pela liberação.', LW), ML, y);
   }
   paginarTimbrado(doc, false);
   doc.save(`Romaneio ${r.numero}.pdf`);
