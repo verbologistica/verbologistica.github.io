@@ -8,14 +8,16 @@ const emailDoCPF = cpf => String(cpf || '').replace(/\D/g, '') + '@' + DOMINIO_C
 const ehLoginCPF = e => String(e || '').toLowerCase().endsWith('@' + DOMINIO_CPF);
 // Acesso compartilhado sem e-mail (ex.: portaria terceirizada): o login interno é <usuario>@usuario.verbologistica.com.br — nunca recebe e-mail
 const DOMINIO_USU = 'usuario.verbologistica.com.br';
-const emailDoUsuario = n => String(n || '').trim().toLowerCase() + '@' + DOMINIO_USU;
+// nome de usuário: sem acentos, minúsculo, espaços viram ponto ("Portaria Verbo" → portaria.verbo)
+const slugUsuario = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
+const emailDoUsuario = n => slugUsuario(n) + '@' + DOMINIO_USU;
 const ehLoginUsu = e => String(e || '').toLowerCase().endsWith('@' + DOMINIO_USU);
 const ehLoginInterno = e => ehLoginCPF(e) || ehLoginUsu(e);
 const emailReal = e => ehLoginInterno(e) ? '' : (e || '');
 const loginDe = u => ehLoginCPF(u?.email) ? 'CPF ' + String(u.email).split('@')[0].replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : ehLoginUsu(u?.email) ? 'usuário ' + String(u.email).split('@')[0] : (u?.email || '');
 // o que a pessoa digita na tela de entrada: e-mail, CPF ou nome de usuário (acesso compartilhado)
 const loginDigitado = v => { v = String(v || '').trim(); const d = v.replace(/\D/g, ''); if (v.includes('@')) return v.toLowerCase();
-  if (d.length === 11 && /^[\d.\s-]+$/.test(v)) return emailDoCPF(d); return /^[a-z][a-z0-9._-]{2,30}$/i.test(v) ? emailDoUsuario(v) : v.toLowerCase(); };
+  if (d.length === 11 && /^[\d.\s-]+$/.test(v)) return emailDoCPF(d); return /^[a-z][a-z0-9._-]{2,30}$/.test(slugUsuario(v)) ? emailDoUsuario(v) : v.toLowerCase(); };
 const SESSAO_KEY = 'vg_sessao';
 
 const MENSAGENS = {

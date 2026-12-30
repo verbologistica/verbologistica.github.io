@@ -253,14 +253,14 @@ function formUsuario(u, atuais, ccs, funcoes) {
   return `<form><h2>${novo ? 'Cadastrar e convidar usuário' : esc(u.nome)}</h2>
     ${novo ? '<p class="muted">Depois de cadastrar, você envia o link de acesso pelo <b>WhatsApp</b> (para o telefone informado) e/ou por e-mail. A pessoa cria a senha e já entra com os perfis marcados. Se ela já está no cadastro do RH, digite o CPF (ou o nome completo): os dados vêm de lá.</p>' : ''}
     <div class="form"><input type="hidden" name="colab_id"><div class="largo muted" id="colab-info"></div>
-      <label class="campo largo">Nome completo *<input name="nome" value="${esc(u?.nome || '')}" required autocomplete="off"></label>
-      <label class="campo">CPF *<input name="cpf" value="${esc(fmtCPF(u?.cpf))}" inputmode="numeric" placeholder="000.000.000-00" required></label>
+      <label class="campo largo"><span id="rot-nome">Nome completo *</span><input name="nome" value="${esc(u?.nome || '')}" required autocomplete="off"></label>
+      <label class="campo"><span id="rot-cpf">CPF *</span><input name="cpf" value="${esc(fmtCPF(u?.cpf))}" inputmode="numeric" placeholder="000.000.000-00" required></label>
       <label class="campo" id="campo-email">E-mail *<input type="email" name="email" ${ehLoginInterno(u?.email) ? '' : 'required'} autocomplete="off" value="${esc(emailReal(u?.email))}">${novo ? '' : '<span class="muted">Se estiver errado, corrija aqui e salve: o login passa a ser o e-mail novo.</span>'}</label>
       <label class="check largo" style="align-items:flex-start"><input type="checkbox" name="login_cpf" ${ehLoginCPF(u?.email) ? 'checked' : ''}>
         <span><b>Não tem e-mail próprio — entra com o CPF</b><br><span class="muted">Para quem usa e-mail compartilhado (ex.: e-mail do setor). A pessoa entra digitando o CPF e a senha; o link para criar a senha vai pelo WhatsApp.</span></span></label>
       <label class="check largo" style="align-items:flex-start"><input type="checkbox" name="login_usu" ${ehLoginUsu(u?.email) ? 'checked' : ''}>
         <span><b>Acesso compartilhado — entra com nome de usuário</b><br><span class="muted">Para equipes com revezamento e sem e-mail corporativo (ex.: portaria terceirizada). Não exige CPF; o link para criar a senha vai pelo WhatsApp do responsável informado no telefone.</span></span></label>
-      <label class="campo" id="campo-usu" hidden>Nome de usuário *<input name="usuario_login" value="${esc(ehLoginUsu(u?.email) ? String(u.email).split('@')[0] : '')}" autocomplete="off" placeholder="Ex.: portaria" pattern="[A-Za-z][A-Za-z0-9._\-]{2,30}"></label>
+      <label class="campo" id="campo-usu" hidden>Nome de usuário *<input name="usuario_login" value="${esc(ehLoginUsu(u?.email) ? String(u.email).split('@')[0] : '')}" autocomplete="off" placeholder="Ex.: portaria"><span class="muted" id="usu-previa"></span></label>
       <label class="campo">Função *<input name="cargo" value="${esc(u?.cargo || '')}" list="lista-funcoes" required placeholder="Ex.: Motorista, Analista financeiro"></label>
       <label class="campo">Setor *<input name="setor" value="${esc(u?.setor || '')}" list="lista-setores" required></label>
       <label class="campo">Centro de custo<select name="cc">${opcoes(ccs.filter(c => c.ativo), null, c => c.nome, u?.centro_custo_id, 'Não informar')}</select></label>
@@ -343,7 +343,12 @@ function ligarLoginCPF(raiz) {
   const at = ev => { if (ev?.target === cb && cb.checked && cu) cu.checked = false; if (ev?.target === cu && cu.checked) cb.checked = false;
     const interno = cb.checked || cu?.checked; $('#campo-email', raiz).style.display = interno ? 'none' : ''; em.required = !interno;
     const b = $('button[value=reenviar]', raiz); if (b) b.hidden = interno;
-    if (cu) { $('#campo-usu', raiz).hidden = !cu.checked; $('[name=usuario_login]', raiz).required = cu.checked; const cpf = $('[name=cpf]', raiz); if (cpf) cpf.required = !cu.checked; } };
+    if (cu) { $('#campo-usu', raiz).hidden = !cu.checked; $('[name=usuario_login]', raiz).required = cu.checked; const cpf = $('[name=cpf]', raiz); if (cpf) cpf.required = !cu.checked;
+      const nm = $('[name=nome]', raiz); if (nm) nm.required = !cu.checked;
+      if ($('#rot-nome', raiz)) $('#rot-nome', raiz).textContent = cu.checked ? 'Nome de exibição (opcional)' : 'Nome completo *';
+      if ($('#rot-cpf', raiz)) $('#rot-cpf', raiz).textContent = cu.checked ? 'CPF (opcional)' : 'CPF *'; } };
+  const ul = $('[name=usuario_login]', raiz), pv = () => { const s = slugUsuario(ul.value); $('#usu-previa', raiz).textContent = s ? `Login na tela de entrada: ${s}` : ''; };
+  if (ul) { ul.oninput = pv; pv(); }
   cb.onchange = at; if (cu) cu.onchange = at; at();
 }
 const aoAbrirUsuario = raiz => { mascaras(raiz); ligarMenus(raiz); puxarDoRH(raiz); ligarLoginCPF(raiz); };
@@ -352,7 +357,7 @@ const loginDoForm = r => r.login_usu ? emailDoUsuario(r.usuario_login) : r.login
 
 function validarUsuario(r, todos, id) {
   const perfis = PERFIS.map(p => p[0]).filter(p => r['p_' + p]);
-  if (r.login_usu && !/^[a-z][a-z0-9._-]{2,30}$/i.test(String(r.usuario_login || '').trim())) return 'Nome de usuário inválido: use de 3 a 31 letras, números, ponto, hífen ou sublinhado, começando por letra.';
+  if (r.login_usu && !/^[a-z][a-z0-9._-]{2,30}$/.test(slugUsuario(r.usuario_login))) return 'Nome de usuário inválido: use de 3 a 31 caracteres, começando por letra.';
   if (!(r.login_usu && !soDigitos(r.cpf)) && !cpfValido(r.cpf)) return 'CPF inválido. Confira os números.';
   if (soDigitos(r.cpf) && todos.some(x => x.cpf === soDigitos(r.cpf) && x.id !== id)) return 'Já existe um usuário com este CPF.';
   if (soDigitos(r.telefone).length < (String(r.telefone).trim().startsWith('+') ? 8 : 10)) return 'Telefone incompleto: informe DDD e número (de fora do Brasil: comece com + e o código do país).';
@@ -397,6 +402,7 @@ rota('/config/usuarios', async tela => {
       validar: d => validarUsuario(d, us, null) || (us.some(x => x.email.toLowerCase() === loginDoForm(d))
         ? (d.login_usu ? 'Já existe um usuário com este nome de login.' : d.login_cpf ? 'Já existe um login com este CPF.' : 'Este e-mail já está cadastrado. Se várias pessoas usam o mesmo e-mail, marque "entra com o CPF" para cada uma.') : null) });
     if (!r) return;
+    if (r.login_usu && !String(r.nome || '').trim()) r.nome = String(r.usuario_login).trim();   // acesso compartilhado: o nome de exibição é o próprio usuário
     try {
       const email = loginDoForm(r);
       if (r.login_cpf || r.login_usu) await api.acessoUsuario('criar', null, { email, nome: r.nome });   // login por CPF ou usuário: não manda e-mail
@@ -418,6 +424,7 @@ rota('/config/usuarios', async tela => {
     const r = await modal(formUsuario(u, atuais, ccs, funcoes), { aoAbrir: aoAbrirUsuario,
       validar: d => d._acao === 'salvar' ? validarUsuario(d, us, u.id) : null });
     if (!r) return;
+    if (r.login_usu && !String(r.nome || '').trim()) r.nome = String(r.usuario_login).trim();
     try {
       if (r._acao === 'reenviar' && ehLoginInterno(u.email)) { aviso('Este usuário não tem e-mail: use "Enviar acesso pelo WhatsApp".', true); return; }
       if (r._acao === 'reenviar') { await api.convidar(u.email, u.nome); aviso('Convite reenviado para ' + u.email + '. Se não chegar, use "Enviar acesso pelo WhatsApp".'); return; }
@@ -429,7 +436,7 @@ rota('/config/usuarios', async tela => {
         if (novoEmail && novoEmail !== String(u.email || '').toLowerCase()) {
           if (us.some(x => x.id !== u.id && String(x.email).toLowerCase() === novoEmail)) throw new Error(r.login_cpf ? 'Já existe outro login com este CPF.' : 'Já existe outro usuário com esse e-mail.');
           await api.acessoUsuario('alterar_email', u.id, { email: novoEmail });
-          aviso(r.login_usu ? `Agora o login é o usuário ${String(r.usuario_login).trim().toLowerCase()}. A senha continua a mesma.` : r.login_cpf ? `Agora ${u.nome.split(' ')[0]} entra com o CPF. A senha continua a mesma.` : `E-mail corrigido para ${novoEmail}. Envie o acesso de novo.`);
+          aviso(r.login_usu ? `Agora o login é o usuário ${slugUsuario(r.usuario_login)}. A senha continua a mesma.` : r.login_cpf ? `Agora ${u.nome.split(' ')[0]} entra com o CPF. A senha continua a mesma.` : `E-mail corrigido para ${novoEmail}. Envie o acesso de novo.`);
         }
         await api.alterar('usuarios', `id=eq.${u.id}`, { nome: r.nome, cpf: soDigitos(r.cpf) || null, cargo: r.cargo, setor: r.setor,
           centro_custo_id: r.cc || null, telefone: telNorm(r.telefone), chave_pix: r.chave_pix || null, menus: menusEscolhidos(r) });
